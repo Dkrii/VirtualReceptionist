@@ -1,0 +1,3272 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Virtual Receptionist Kiosk</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --bg-start: #f5f9ff;
+      --bg-end: #dbeafe;
+      --brand-blue: #1d4ed8;
+      --brand-blue-dark: #1e40af;
+      --brand-red: #e11d48;
+      --brand-red-soft: #fb7185;
+      --brand-soft: #60a5fa;
+      --text-main: #0f172a;
+      --text-subtle: #334155;
+      --panel: rgba(255, 255, 255, 0.82);
+      --panel-border: rgba(59, 130, 246, 0.18);
+      --chat-bg: rgba(2, 6, 23, 0.72);
+      --chat-line: rgba(148, 163, 184, 0.35);
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --idle: #64748b;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Inter, Arial, sans-serif;
+      background: radial-gradient(circle at 50% -10%, #ffffff 0%, var(--bg-start) 40%, var(--bg-end) 100%);
+      background-size: cover;
+      min-height: 100vh;
+      color: var(--text-main);
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+    }
+
+    .kiosk {
+      position: relative;
+      width: min(95vw, 1300px);
+      height: min(92vh, 900px);
+      border-radius: 28px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.7));
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      box-shadow: 0 40px 100px rgba(15, 23, 42, 0.15);
+      overflow: hidden;
+      backdrop-filter: blur(12px);
+    }
+
+    .ambient-glow {
+      position: absolute;
+      inset: -30%;
+      background:
+        radial-gradient(circle at 50% 35%, rgba(96, 165, 250, 0.32), transparent 42%),
+        radial-gradient(circle at 50% 80%, rgba(59, 130, 246, 0.16), transparent 45%);
+      opacity: 0.5;
+      transition: opacity .6s ease, transform .6s ease;
+      transform: scale(0.96);
+      pointer-events: none;
+    }
+
+    .kiosk.user-near .ambient-glow {
+      opacity: 0.9;
+      transform: scale(1);
+      animation: pulseGlow 2.3s ease-in-out infinite;
+    }
+
+    .topbar {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      right: 20px;
+      z-index: 20;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+    }
+
+    .top-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      pointer-events: auto;
+    }
+
+    .debug-toggle {
+      pointer-events: auto;
+      border: 1px solid rgba(59, 130, 246, 0.4);
+      background: rgba(255, 255, 255, 0.82);
+      color: #1e3a8a;
+      border-radius: 999px;
+      padding: 10px 14px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: .08em;
+      cursor: pointer;
+      text-transform: uppercase;
+    }
+
+    .brand {
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      color: #1e3a8a;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      background: rgba(255, 255, 255, 0.7);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: 999px;
+      padding: 8px 14px;
+      backdrop-filter: blur(8px);
+    }
+
+    .brand-logo {
+      width: auto;
+      height: 48px;
+      max-width: min(64vw, 520px);
+      object-fit: contain;
+      display: block;
+    }
+
+    .main {
+      position: relative;
+      z-index: 10;
+      height: 100%;
+      padding: 72px 48px 276px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .avatar-stage {
+      position: relative;
+      background:
+        radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.8) 0%, rgba(239, 246, 255, 0.3) 60%, transparent 100%);
+      border-radius: 20px;
+      overflow: hidden;
+      flex: 1;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 10vh 3.5% 2.5vh;
+      opacity: 0;
+      animation: fadeIn .8s ease forwards;
+    }
+
+    .avatar-stage.has-response {
+      display: grid;
+      grid-template-columns: minmax(280px, 38%) minmax(0, 1fr);
+      grid-template-areas: "avatar speech";
+      align-items: stretch;
+      justify-content: center;
+      column-gap: 5%;
+      overflow: visible;
+      padding: 7vh 5% 15vh;
+    }
+
+    .avatar-shadow {
+      position: absolute;
+      width: 54%;
+      aspect-ratio: 1;
+      bottom: -18%;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(30, 64, 175, 0.22) 0%, rgba(30, 64, 175, 0) 70%);
+      filter: blur(10px);
+    }
+
+    .avatar {
+      position: relative;
+      transform-origin: center center;
+      animation: idleBreath 4.8s ease-in-out infinite;
+      display: block;
+      user-select: none;
+      pointer-events: none;
+    }
+
+    .speech-bubble {
+      position: relative;
+      left: auto;
+      top: auto;
+      transform: none;
+      width: min(100%, 760px);
+      max-height: min(66vh, 100%);
+      overflow-y: auto;
+      z-index: 40;
+      border-radius: 0;
+      background: transparent;
+      border: none;
+      color: #0f172a;
+      font-size: clamp(16px, 1.25vw, 22px);
+      font-weight: 500;
+      line-height: 1.6;
+      text-align: left;
+      padding: 4px 2px;
+      box-shadow: none;
+      opacity: 0;
+      transition: opacity .2s ease;
+      pointer-events: auto;
+      display: none;
+      white-space: pre-wrap;
+      word-break: break-word;
+      
+      /* Hide scrollbar for cleaner look if it scroll */
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    
+    .speech-bubble::-webkit-scrollbar {
+      display: none;
+    }
+
+    .speech-bubble::after {
+      display: none;
+    }
+
+    .speech-bubble.show {
+      display: block;
+      opacity: 1;
+      transform: none;
+    }
+
+    .avatar-stage.has-response .speech-bubble {
+      grid-area: speech;
+      justify-self: stretch;
+      align-self: start;
+      position: relative;
+      z-index: 30;
+      left: auto;
+      top: auto;
+      transform: none;
+      width: 100%;
+      max-width: none;
+      min-width: 0;
+      max-height: min(50vh, 100%);
+      padding: 8px 8px 0 2px;
+    }
+
+    .avatar-stage.has-response.long-text-mode .speech-bubble {
+      width: 100%;
+      max-height: min(50vh, 100%);
+      padding: 8px 8px 0 2px;
+    }
+
+    .avatar-stage.has-response .speech-bubble.show {
+      transform: none;
+    }
+
+    .avatar-stage.long-text-mode {
+      padding: 10vh 3.5% 2.5vh;
+    }
+
+    .avatar-stage.has-response.long-text-mode {
+      padding: 7vh 5% 15vh;
+    }
+
+    .avatar-stage.long-text-mode #avatarImg {
+      width: min(100%, 760px);
+      max-height: min(82vh, 100%);
+    }
+
+    .avatar-stage.long-text-mode .speech-bubble {
+      width: min(100%, 760px);
+      max-height: min(66vh, 100%);
+      text-align: left;
+      font-size: clamp(16px, 1.2vw, 22px);
+      line-height: 1.6;
+      padding: 4px 2px;
+      border-radius: 0;
+      overflow-y: auto;
+      pointer-events: auto;
+      white-space: pre-wrap;
+    }
+
+    .avatar-stage.long-text-mode .speech-bubble.show {
+      transform: none;
+    }
+
+    .avatar-stage.long-text-mode .speech-bubble::after {
+      display: none;
+    }
+
+    /* Typing dots inside speech bubble */
+    .typing-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .typing-dots span {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #60a5fa;
+      animation: typingDot 1.2s ease-in-out infinite;
+    }
+
+    .typing-dots span:nth-child(2) { animation-delay: .2s; }
+    .typing-dots span:nth-child(3) { animation-delay: .4s; }
+
+    .speech-progress {
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .speech-progress.centered {
+      text-align: center;
+    }
+
+    .speech-token.done {
+      color: #0f172a;
+      opacity: 0.95;
+    }
+
+    .speech-token.pending {
+      color: #475569;
+      opacity: 0.55;
+    }
+
+    .speech-word.active {
+      color: #1e3a8a;
+      background: rgba(191, 219, 254, 0.8);
+      border-radius: 6px;
+      padding: 0 1px;
+      box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.35) inset;
+      opacity: 1;
+    }
+
+    @media (max-width: 1100px) {
+      .avatar-stage.has-response {
+        grid-template-columns: minmax(220px, 36%) minmax(0, 1fr);
+        column-gap: 3%;
+        padding: 8vh 4% 14vh;
+      }
+
+      #avatarImg,
+      .avatar-stage.long-text-mode #avatarImg {
+        width: min(100%, 620px);
+        max-height: min(76vh, 100%);
+      }
+
+      .avatar-stage.has-response.long-text-mode {
+        grid-template-columns: minmax(220px, 36%) minmax(0, 1fr);
+      }
+
+      .speech-bubble,
+      .avatar-stage.long-text-mode .speech-bubble {
+        width: min(100%, 640px);
+        max-height: min(62vh, 100%);
+      }
+    }
+
+    @media (max-width: 860px) {
+      .avatar-stage,
+      .avatar-stage.long-text-mode {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        justify-content: center;
+        padding: 15vh 4% 2vh;
+      }
+
+      .speech-bubble,
+      .avatar-stage.long-text-mode .speech-bubble {
+        position: relative;
+        left: auto;
+        top: auto;
+        transform: none;
+        width: min(94%, 680px);
+        max-height: 40vh;
+        text-align: left;
+      }
+
+      .speech-bubble.show {
+        transform: none;
+      }
+
+      .confirm-panel {
+        bottom: 126px;
+        width: min(95vw, 760px);
+      }
+      .visitor-form-panel {
+        left: 10px;
+        right: 10px;
+        top: 74px;
+        bottom: 12px;
+        padding: 18px;
+      }
+      .visitor-form-title { font-size: 21px; }
+      .visitor-grid { grid-template-columns: 1fr; }
+    }
+
+    @keyframes typingDot {
+      0%, 80%, 100% { transform: scale(0.7); opacity: 0.4; }
+      40%           { transform: scale(1);   opacity: 1; }
+    }
+
+    .status-line {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 12px;
+      color: var(--text-subtle);
+      font-size: 16px;
+      min-height: 34px;
+      opacity: 0;
+      animation: fadeIn .8s .15s ease forwards;
+    }
+
+    .auto-detect-chip {
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 11px;
+      letter-spacing: .03em;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.72);
+      color: #475569;
+      transition: all .22s ease;
+    }
+
+    .auto-detect-chip.on {
+      color: #166534;
+      border-color: rgba(34, 197, 94, 0.45);
+      background: rgba(220, 252, 231, 0.8);
+    }
+
+    .auto-detect-chip.off {
+      color: #9a3412;
+      border-color: rgba(245, 158, 11, 0.45);
+      background: rgba(255, 247, 237, 0.8);
+    }
+
+    .face-chip {
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 11px;
+      letter-spacing: .03em;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.72);
+      color: #475569;
+      transition: all .22s ease;
+    }
+
+    .face-chip.detected {
+      color: #166534;
+      border-color: rgba(34, 197, 94, 0.45);
+      background: rgba(220, 252, 231, 0.8);
+    }
+
+    .face-chip.searching {
+      color: #1d4ed8;
+      border-color: rgba(59, 130, 246, 0.45);
+      background: rgba(239, 246, 255, 0.82);
+    }
+
+    .face-chip.none {
+      color: #9a3412;
+      border-color: rgba(245, 158, 11, 0.45);
+      background: rgba(255, 247, 237, 0.8);
+    }
+
+    .status-section {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 188px;
+      z-index: 24;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--idle);
+      transition: background .3s ease, box-shadow .3s ease;
+    }
+
+    .status-dot.active {
+      background: var(--ok);
+      box-shadow: 0 0 0 8px rgba(34, 197, 94, 0.16);
+    }
+
+    .waveform {
+      height: 34px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-end;
+      gap: 6px;
+      opacity: 0;
+      transform: translateY(6px);
+      transition: opacity .25s ease, transform .25s ease;
+      pointer-events: none;
+    }
+
+    .waveform.listening {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .waveform.speaking {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .waveform.speaking .wave {
+      background: linear-gradient(180deg, #93c5fd, #3b82f6);
+      animation-duration: 0.9s;
+    }
+
+    .wave {
+      width: 7px;
+      height: 10px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, #60a5fa, #2563eb);
+      animation: wave 1.1s ease-in-out infinite;
+      animation-delay: calc(var(--i) * 0.1s);
+    }
+
+    .mic-section {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      z-index: 25;
+      transition: opacity .2s ease, transform .2s ease;
+    }
+
+    .mic-section.hidden {
+      opacity: 0;
+      transform: translateY(12px);
+      pointer-events: none;
+    }
+
+    .guided-panel {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(92vw, 760px);
+      z-index: 27;
+      display: block;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      border-radius: 18px;
+      border: 1px solid rgba(29, 78, 216, 0.16);
+      background: linear-gradient(180deg, rgba(255,255,255,.97), rgba(239,246,255,.94));
+      box-shadow: 0 20px 48px rgba(15, 23, 42, 0.16);
+      backdrop-filter: blur(8px);
+      transition: opacity .24s ease, transform .24s ease, visibility 0s linear .24s;
+    }
+
+    .guided-panel.show {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition-delay: 0s;
+    }
+
+    .confirm-panel {
+      bottom: 142px;
+      padding: 20px 22px;
+      transform: translateX(-50%) translateY(14px);
+    }
+    .confirm-panel.show { transform: translateX(-50%) translateY(0); }
+    .confirm-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #1e3a8a;
+      margin-bottom: 12px;
+      letter-spacing: .02em;
+    }
+
+    .confirm-actions {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .confirm-btn {
+      border: none;
+      border-radius: 999px;
+      padding: 10px 20px;
+      min-width: 122px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform .15s ease, box-shadow .15s ease, opacity .15s ease;
+    }
+
+    .confirm-btn:active { transform: scale(.96); }
+    .confirm-btn.yes {
+      color: #fff;
+      background: linear-gradient(145deg, var(--brand-blue), var(--brand-blue-dark));
+      box-shadow: 0 8px 20px rgba(37, 99, 235, .35);
+    }
+    .confirm-btn.no {
+      color: #881337;
+      background: linear-gradient(145deg, #ffe4e6, #fecdd3);
+      box-shadow: 0 8px 20px rgba(225, 29, 72, .16);
+    }
+
+    .visitor-form-panel {
+      left: 16px;
+      right: 16px;
+      top: 84px;
+      bottom: 16px;
+      width: auto;
+      transform: translateY(14px) scale(.99);
+      border-radius: 24px;
+      padding: 24px;
+      z-index: 34;
+      background: linear-gradient(180deg, rgba(255,255,255,.985), rgba(239,246,255,.965));
+      box-shadow: 0 28px 60px rgba(15, 23, 42, 0.2);
+      overflow: auto;
+    }
+    .visitor-form-panel.show { transform: translateY(0) scale(1); }
+    .visitor-form-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .visitor-form-title {
+      font-size: 25px;
+      font-weight: 800;
+      color: #1e3a8a;
+      letter-spacing: .01em;
+    }
+    .visitor-form-sub {
+      font-size: 12px;
+      font-weight: 700;
+      color: #be123c;
+      background: rgba(251, 113, 133, .12);
+      border: 1px solid rgba(225, 29, 72, .2);
+      border-radius: 999px;
+      padding: 4px 10px;
+    }
+    .visitor-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    .visitor-field { display: flex; flex-direction: column; gap: 5px; }
+    .visitor-field.full { grid-column: 1 / -1; }
+    .visitor-field label {
+      font-size: 12px;
+      font-weight: 700;
+      color: #334155;
+      letter-spacing: .01em;
+    }
+    .visitor-field input,
+    .visitor-field textarea {
+      border: 1px solid rgba(59, 130, 246, .28);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 16px;
+      font-family: inherit;
+      outline: none;
+      background: rgba(255,255,255,.92);
+      color: #0f172a;
+      transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    .visitor-field input:focus,
+    .visitor-field textarea:focus {
+      border-color: var(--brand-blue);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, .14);
+    }
+    .visitor-field textarea { min-height: 140px; resize: vertical; }
+    .visitor-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    .visitor-btn {
+      border: none;
+      border-radius: 12px;
+      padding: 11px 18px;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: transform .15s ease, opacity .15s ease;
+    }
+    .visitor-btn:active { transform: scale(.98); }
+    .visitor-btn.submit {
+      color: #fff;
+      background: linear-gradient(145deg, var(--brand-blue), var(--brand-blue-dark));
+    }
+    .visitor-btn.clear {
+      color: #9f1239;
+      background: rgba(255, 241, 242, .9);
+    }
+
+    .visitor-success {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 6px;
+      color: #166534;
+      font-weight: 800;
+      font-size: 15px;
+      animation: fadeIn .18s ease;
+    }
+
+    .visitor-success.show { display: flex; }
+
+    .visitor-success .check {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: linear-gradient(145deg, #22c55e, #16a34a);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 8px 18px rgba(34, 197, 94, .28);
+      font-size: 18px;
+      animation: checkPop .35s ease;
+    }
+
+    .actions {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      opacity: 0;
+      animation: fadeIn .8s .25s ease forwards;
+    }
+
+    /* Mic button */
+    .mic-btn {
+      position: relative;
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      border: none;
+      background: linear-gradient(145deg, #2563eb, #1e40af);
+      color: #fff;
+      font-size: 42px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 12px 32px rgba(37, 99, 235, 0.45);
+      transition: transform .15s ease, box-shadow .15s ease;
+      outline: none;
+    }
+
+    .mic-btn:active {
+      transform: scale(0.93);
+    }
+
+    .mic-btn.recording {
+      background: linear-gradient(145deg, #dc2626, #b91c1c);
+      box-shadow: 0 8px 24px rgba(220, 38, 38, 0.5);
+      animation: micPulse 1.4s ease-in-out infinite;
+    }
+
+    .mic-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+      transform: none;
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.22);
+    }
+
+    .mic-hint {
+      font-size: 13px;
+      color: var(--text-subtle);
+      letter-spacing: 0.03em;
+    }
+
+    .footer-note {
+      text-align: center;
+      color: #475569;
+      font-size: 13px;
+      margin: 0;
+      opacity: 0;
+      animation: fadeIn .8s .35s ease forwards;
+    }
+
+    /* Chat toggle button in topbar */
+    .chat-toggle {
+      pointer-events: auto;
+      border: 1px solid rgba(59, 130, 246, 0.4);
+      background: rgba(255, 255, 255, 0.82);
+      color: #1e3a8a;
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: .04em;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      backdrop-filter: blur(8px);
+      transition: background .15s ease, box-shadow .15s ease;
+    }
+
+    .chat-toggle:hover {
+      background: rgba(255, 255, 255, 0.96);
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.18);
+    }
+
+    /* Chat overlay */
+    .chat-overlay {
+      position: absolute;
+      inset: 0;
+      /* background: rgba(15, 23, 42, 0.35); */
+      z-index: 30;
+      display: none;
+      align-items: flex-start;
+      justify-content: flex-end;
+      padding: 68px 20px 24px;
+    }
+
+    .chat-overlay.open {
+      display: flex;
+      animation: fadeIn .2s ease;
+    }
+
+    .chat-panel {
+      width: min(380px, calc(100% - 32px));
+      background: var(--chat-bg);
+      border: 1px solid var(--chat-line);
+      border-radius: 20px;
+      color: #e2e8f0;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 16px 40px rgba(2, 6, 23, 0.4);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .chat-head {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--chat-line);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      letter-spacing: .08em;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #94a3b8;
+    }
+
+    .chat-close {
+      border: 1px solid rgba(148, 163, 184, 0.4);
+      border-radius: 8px;
+      background: transparent;
+      color: #cbd5e1;
+      cursor: pointer;
+      width: 28px;
+      height: 28px;
+      font-size: 13px;
+      transition: background .12s ease;
+    }
+
+    .chat-close:hover {
+      background: rgba(148, 163, 184, 0.15);
+    }
+
+    .chat-messages {
+      flex: 1;
+      min-height: 160px;
+      max-height: 320px;
+      overflow-y: auto;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .chat-msg {
+      border-radius: 10px;
+      padding: 8px 11px;
+      font-size: 13px;
+      line-height: 1.5;
+      max-width: 92%;
+      word-break: break-word;
+    }
+
+    .chat-msg.user {
+      align-self: flex-end;
+      background: rgba(37, 99, 235, 0.7);
+      color: #e2e8f0;
+    }
+
+    .chat-msg.bot {
+      align-self: flex-start;
+      background: rgba(30, 41, 59, 0.85);
+      color: #bfdbfe;
+    }
+
+    .chat-body {
+      border-top: 1px solid var(--chat-line);
+      padding: 12px 14px;
+      display: flex;
+      gap: 8px;
+    }
+
+    .chat-input {
+      flex: 1;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(15, 23, 42, 0.8);
+      color: #e2e8f0;
+      font-size: 13px;
+      padding: 9px 11px;
+      resize: none;
+      height: 42px;
+      font-family: inherit;
+    }
+
+    .chat-input::placeholder { color: #64748b; }
+
+    .chat-send {
+      border-radius: 10px;
+      border: none;
+      background: linear-gradient(145deg, #2563eb, #1e40af);
+      color: #fff;
+      cursor: pointer;
+      padding: 0 16px;
+      font-weight: 700;
+      font-size: 18px;
+      transition: opacity .15s ease;
+    }
+
+    .admin-overlay {
+      inset: 0;
+      background: rgba(2, 6, 23, 0.6);
+      z-index: 40;
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 68px 16px 16px;
+      overflow-y: auto;
+    }
+
+    .admin-overlay.open { display: flex; animation: fadeIn .2s ease; }
+
+    .admin-panel {
+      width: min(700px, 100%);
+      background: rgba(15, 23, 42, 0.97);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 20px;
+      color: #e2e8f0;
+      backdrop-filter: blur(14px);
+      box-shadow: 0 24px 60px rgba(2,6,23,.55);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      max-height: calc(100vh - 100px);
+    }
+
+    .admin-head {
+      padding: 14px 18px;
+      border-bottom: 1px solid rgba(148,163,184,.22);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      color: #94a3b8;
+      flex-shrink: 0;
+    }
+
+    .admin-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .admin-form {
+      background: rgba(30, 41, 59, 0.7);
+      border: 1px solid rgba(148,163,184,.18);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .admin-form h3 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: #bfdbfe;
+      letter-spacing: .04em;
+    }
+
+    .admin-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .admin-field label {
+      font-size: 11px;
+      color: #94a3b8;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      font-weight: 600;
+    }
+
+    .admin-input, .admin-textarea {
+      border-radius: 8px;
+      border: 1px solid rgba(148,163,184,.3);
+      background: rgba(15,23,42,.85);
+      color: #e2e8f0;
+      font-size: 13px;
+      padding: 8px 10px;
+      font-family: inherit;
+    }
+
+    .admin-input::placeholder, .admin-textarea::placeholder { color: #475569; }
+    .admin-textarea { resize: vertical; min-height: 70px; }
+
+    .admin-hint {
+      font-size: 11px;
+      color: #64748b;
+      margin-top: 2px;
+    }
+
+    .admin-btn-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .btn-primary {
+      border-radius: 8px;
+      border: none;
+      background: linear-gradient(145deg, #2563eb, #1e40af);
+      color: #fff;
+      cursor: pointer;
+      padding: 8px 18px;
+      font-size: 13px;
+      font-weight: 700;
+      transition: opacity .15s;
+    }
+    .btn-primary:hover { opacity: .85; }
+
+    .btn-danger {
+      border-radius: 8px;
+      border: none;
+      background: rgba(220,38,38,.75);
+      color: #fff;
+      cursor: pointer;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      transition: opacity .15s;
+    }
+    .btn-danger:hover { opacity: .8; }
+
+    .btn-edit {
+      border-radius: 8px;
+      border: 1px solid rgba(96,165,250,.4);
+      background: transparent;
+      color: #93c5fd;
+      cursor: pointer;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      transition: background .15s;
+    }
+    .btn-edit:hover { background: rgba(96,165,250,.12); }
+
+    .btn-ghost {
+      border-radius: 8px;
+      border: 1px solid rgba(148,163,184,.3);
+      background: transparent;
+      color: #94a3b8;
+      cursor: pointer;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      transition: background .15s;
+    }
+    .btn-ghost:hover { background: rgba(148,163,184,.1); }
+
+    .admin-entries-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: #94a3b8;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+
+    .admin-search {
+      border-radius: 8px;
+      border: 1px solid rgba(148,163,184,.3);
+      background: rgba(15,23,42,.85);
+      color: #e2e8f0;
+      font-size: 12px;
+      padding: 6px 10px;
+      font-family: inherit;
+      width: 180px;
+    }
+    .admin-search::placeholder { color: #475569; }
+
+    .admin-entry-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .admin-entry-card {
+      background: rgba(30,41,59,.65);
+      border: 1px solid rgba(148,163,184,.15);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+
+    .admin-entry-card.editing {
+      border-color: rgba(96,165,250,.5);
+      background: rgba(30,58,138,.25);
+    }
+
+    .admin-entry-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .admin-entry-id {
+      font-size: 11px;
+      font-weight: 700;
+      color: #60a5fa;
+      letter-spacing: .06em;
+      font-family: monospace;
+      padding: 2px 6px;
+      background: rgba(37,99,235,.2);
+      border-radius: 4px;
+    }
+
+    .admin-entry-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+    .admin-entry-answer {
+      font-size: 13px;
+      color: #cbd5e1;
+      line-height: 1.5;
+      margin-bottom: 6px;
+    }
+
+    .admin-entry-keywords {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .kw-tag {
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(51,65,85,.8);
+      color: #94a3b8;
+      border: 1px solid rgba(148,163,184,.18);
+    }
+
+    .admin-msg {
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      display: none;
+    }
+    .admin-msg.ok  { background: rgba(34,197,94,.15); color: #86efac; border: 1px solid rgba(34,197,94,.3); display: block; }
+    .admin-msg.err { background: rgba(220,38,38,.15);  color: #fca5a5; border: 1px solid rgba(220,38,38,.3); display: block; }
+
+    /* ── Admin tabs */
+    .admin-tabs {
+      display: flex; gap: 4px; padding: 10px 18px 0;
+      border-bottom: 1px solid rgba(148,163,184,.15); flex-shrink: 0;
+    }
+    .admin-tab {
+      padding: 7px 14px; border-radius: 8px 8px 0 0;
+      font-size: 12px; font-weight: 700; letter-spacing: .05em;
+      color: #64748b; cursor: pointer; background: transparent;
+      border: 1px solid transparent; border-bottom: none; transition: color .15s;
+    }
+    .admin-tab:hover { color: #94a3b8; }
+    .admin-tab.active { color: #93c5fd; background: rgba(30,41,59,.7); border-color: rgba(148,163,184,.2); }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: flex; flex-direction: column; gap: 16px; }
+
+    /* ── Document upload */
+    .doc-upload-area {
+      border: 2px dashed rgba(148,163,184,.3); border-radius: 12px;
+      padding: 24px 16px; text-align: center; cursor: pointer;
+      transition: border-color .2s, background .2s;
+      color: #64748b; font-size: 13px; display: block;
+    }
+    .doc-upload-area:hover, .doc-upload-area.drag {
+      border-color: rgba(96,165,250,.5); background: rgba(37,99,235,.07); color: #93c5fd;
+    }
+    .doc-upload-area input[type=file] { display: none; }
+    .doc-list { display: flex; flex-direction: column; gap: 8px; }
+    .doc-item {
+      display: flex; justify-content: space-between; align-items: center;
+      background: rgba(30,41,59,.65); border: 1px solid rgba(148,163,184,.15);
+      border-radius: 10px; padding: 11px 14px; gap: 10px;
+    }
+    .doc-item-info { flex: 1; min-width: 0; }
+    .doc-item-name { font-size: 13px; font-weight: 700; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .doc-item-meta { font-size: 11px; color: #64748b; margin-top: 2px; }
+
+    .admin-toggle {
+      pointer-events: auto;
+      border: 1px solid rgba(59,130,246,.4);
+      background: rgba(255,255,255,.82);
+      color: #1e3a8a;
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: .04em;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      backdrop-filter: blur(8px);
+      transition: background .15s ease, box-shadow .15s ease;
+    }
+    .admin-toggle:hover {
+      background: rgba(255,255,255,.96);
+      box-shadow: 0 4px 12px rgba(37,99,235,.18);
+    }
+
+    @keyframes wave {
+      0%, 100% { height: 8px; opacity: .55; }
+      50% { height: 32px; opacity: 1; }
+    }
+
+    @keyframes idleBreath {
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-8px) scale(1.015); }
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { filter: blur(0px); }
+      50% { filter: blur(4px); }
+    }
+
+    @keyframes micPulse {
+      0%   { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55), 0 8px 24px rgba(220, 38, 38, 0.4); }
+      60%  { box-shadow: 0 0 0 18px rgba(220, 38, 38, 0), 0 8px 24px rgba(220, 38, 38, 0.4); }
+      100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0),   0 8px 24px rgba(220, 38, 38, 0.4); }
+    }
+
+    @keyframes checkPop {
+      0% { transform: scale(.55); opacity: .4; }
+      70% { transform: scale(1.08); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    @media (max-width: 920px) {
+      .main { padding: 68px 20px 252px; }
+      .mic-btn { width: 72px; height: 72px; font-size: 30px; }
+      .robot-avatar { width: min(88%, 380px); }
+    }
+
+    @media (max-width: 980px), (max-height: 680px) {
+      .main {
+        padding: 76px 28px 248px;
+        gap: 12px;
+      }
+
+      .avatar-stage,
+      .avatar-stage.long-text-mode {
+        padding: 12vh 3.5% 2vh;
+      }
+
+      .avatar-stage.has-response,
+      .avatar-stage.has-response.long-text-mode {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        padding-bottom: 11vh;
+      }
+
+      .avatar-stage.has-response #avatarImg {
+        grid-column: auto;
+      }
+
+      .avatar-stage.has-response .speech-bubble,
+      .avatar-stage.has-response.long-text-mode .speech-bubble {
+        position: relative;
+        left: auto;
+        top: auto;
+        transform: none;
+        width: min(96%, 760px);
+        max-height: min(34vh, 260px);
+        z-index: 35;
+      }
+
+      .avatar-stage.has-response .speech-bubble.show,
+      .avatar-stage.has-response.long-text-mode .speech-bubble.show {
+        transform: none;
+      }
+
+      .avatar-stage.has-response .speech-bubble::after,
+      .avatar-stage.has-response.long-text-mode .speech-bubble::after {
+        display: none;
+      }
+    }
+
+    @media (max-width: 900px), (max-height: 700px) {
+      .topbar {
+        top: 14px;
+        left: 14px;
+        right: 14px;
+        align-items: flex-start;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .brand {
+        max-width: 100%;
+      }
+
+      .brand-logo {
+        height: 40px;
+        max-width: min(78vw, 440px);
+      }
+
+      .main {
+        padding: 92px 14px 246px;
+      }
+
+      .mic-section {
+        bottom: 18px;
+      }
+
+      .status-line {
+        font-size: 14px;
+        min-height: 28px;
+        gap: 8px;
+      }
+
+      .status-section {
+        bottom: 164px;
+      }
+
+      .mic-hint,
+      .footer-note {
+        font-size: 12px;
+      }
+    }
+
+    /* ── Avatar state image ──────────────────────────────────────────────── */
+    #avatarImg {
+      width: min(100%, 760px);
+      height: 100%;
+      object-fit: contain;
+      object-position: bottom center;
+      filter: drop-shadow(0 20px 40px rgba(30, 64, 175, 0.25));
+      pointer-events: none;
+      user-select: none;
+      transition: opacity 0.22s ease, filter 0.3s ease;
+      display: block;
+    }
+
+    .avatar-stage.has-response #avatarImg {
+      grid-area: avatar;
+      justify-self: center;
+      align-self: end;
+      width: min(100%, 500px);
+      max-width: 100%;
+      height: auto;
+      z-index: 1;
+    }
+
+    #avatarImg.state-idle {
+      animation: idleBreath 4.8s ease-in-out infinite;
+    }
+
+    #avatarImg.state-listening {
+      animation: idleBreath 0.9s ease-in-out infinite;
+      filter: drop-shadow(0 16px 28px rgba(30, 64, 175, 0.22))
+              drop-shadow(0 0 20px rgba(34, 197, 94, 0.5));
+    }
+
+    #avatarImg.state-thinking {
+      animation: idleBreath 1.6s ease-in-out infinite;
+      opacity: 0.82;
+      filter: drop-shadow(0 16px 28px rgba(30, 64, 175, 0.22))
+              drop-shadow(0 0 20px rgba(245, 158, 11, 0.45));
+    }
+
+    #avatarImg.state-speaking {
+      animation: idleBreath 0.6s ease-in-out infinite;
+      filter: drop-shadow(0 16px 28px rgba(30, 64, 175, 0.22))
+              drop-shadow(0 0 32px rgba(37, 99, 235, 0.65));
+    }
+
+    #avatarImg.state-goodbye {
+      animation: idleBreath 6s ease-in-out infinite;
+      opacity: 0.85;
+    }
+
+
+  </style>
+</head>
+<body>
+  <div class="kiosk" id="kiosk">
+    <div class="ambient-glow"></div>
+
+    <div class="topbar">
+      <div class="brand">
+        <img class="brand-logo" src="/static/avatar/logo.png" alt="Logo PT Akebono" draggable="false" />
+      </div>
+      <div class="top-actions">
+        <button class="admin-toggle" id="adminToggle">⚙️ Panel Admin</button>
+      </div>
+    </div>
+
+    <main class="main" id="mainArea">
+      <section class="avatar-stage" id="avatarStage">
+        <div class="speech-bubble" id="speechBubble"></div>
+        <img
+          id="avatarImg"
+          class="avatar state-idle"
+          src="/static/avatar/idle.png"
+          alt="Avatar state"
+          draggable="false"
+        />
+      </section>
+
+      <section class="status-section">
+        <div class="status-line">
+          <span class="status-dot" id="presenceDot"></span>
+          <span id="statusText">Standby mode • Menunggu visitor</span>
+          <span class="auto-detect-chip on" id="autoDetectBadge">Auto detect: ON</span>
+          <span class="face-chip searching" id="faceDetectBadge">Face: mencari...</span>
+        </div>
+        <div class="waveform" id="waveform" aria-hidden="true">
+          <span class="wave" style="--i:0"></span>
+          <span class="wave" style="--i:1"></span>
+          <span class="wave" style="--i:2"></span>
+          <span class="wave" style="--i:3"></span>
+          <span class="wave" style="--i:4"></span>
+          <span class="wave" style="--i:5"></span>
+          <span class="wave" style="--i:6"></span>
+          <span class="wave" style="--i:7"></span>
+        </div>
+      </section>
+
+      <section class="guided-panel confirm-panel" id="confirmPanel">
+        <div class="confirm-title" id="confirmTitle">Konfirmasi</div>
+        <div class="confirm-actions">
+          <button class="confirm-btn yes" id="confirmYesBtn" type="button">Ya</button>
+          <button class="confirm-btn no" id="confirmNoBtn" type="button">Tidak</button>
+        </div>
+      </section>
+
+      <section class="guided-panel visitor-form-panel" id="visitorFormPanel">
+        <div class="visitor-form-head">
+          <span class="visitor-form-title">Form Data Tamu</span>
+          <span class="visitor-form-sub" id="visitorFormEmployee">Tujuan: -</span>
+        </div>
+        <div class="visitor-grid">
+          <div class="visitor-field">
+            <label for="visitorNameInput">Nama Anda</label>
+            <input id="visitorNameInput" type="text" placeholder="Contoh: Andi Pratama" />
+          </div>
+          <div class="visitor-field">
+            <label for="visitorPhoneInput">Nomor Telepon</label>
+            <input id="visitorPhoneInput" type="text" inputmode="numeric" placeholder="Contoh: 08123456789" />
+          </div>
+          <div class="visitor-field full">
+            <label for="visitorCompanyInput">Perusahaan/Instansi (opsional)</label>
+            <input id="visitorCompanyInput" type="text" placeholder="Contoh: Toyota" />
+          </div>
+          <div class="visitor-field full">
+            <label for="visitorPurposeInput">Tujuan/Keperluan Bertemu</label>
+            <textarea id="visitorPurposeInput" placeholder="Contoh: Diskusi project sistem IT"></textarea>
+          </div>
+        </div>
+        <div class="visitor-actions">
+          <button class="visitor-btn clear" id="visitorFormClearBtn" type="button">Reset</button>
+          <button class="visitor-btn submit" id="visitorFormSubmitBtn" type="button">Kirim Data</button>
+        </div>
+        <div class="visitor-success" id="visitorFormSuccess">
+          <span class="check">✓</span>
+          <span>Data tamu berhasil dikirim</span>
+        </div>
+      </section>
+
+      <section class="mic-section">
+        <div class="actions">
+          <button class="mic-btn" id="btnSpeak" aria-label="Tekan untuk bicara">🎙️</button>
+          <span class="mic-hint" id="micHint">Tekan untuk bicara</span>
+        </div>
+        <p class="footer-note">Virtual Receptionist • Local-First Enterprise Kiosk</p>
+      </section>
+    </main>
+
+    <!-- Chat panel -->
+    <div class="chat-overlay" id="chatOverlay">
+      <div class="chat-panel">
+        <div class="chat-head">
+          <span>💬 Tes Chat</span>
+          <button class="chat-close" id="chatClose">✕</button>
+        </div>
+        <div class="chat-messages" id="chatMessages">
+          <div class="chat-msg bot">Halo! Ketik pertanyaan untuk menguji AI.</div>
+        </div>
+        <div class="chat-body">
+          <textarea id="chatInput" class="chat-input" placeholder="Ketik pesan..."></textarea>
+          <button class="chat-send" id="chatSend">➤</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Admin: Knowledge Base Panel -->
+    <div class="admin-overlay" id="adminOverlay">
+      <div class="admin-panel">
+        <div class="admin-head">
+          <span>⚙️ Kelola Pengetahuan</span>
+          <button class="btn-ghost" id="adminClose" style="padding:4px 10px;font-size:13px;">✕ Tutup</button>
+        </div>
+        <div class="admin-tabs">
+          <button class="admin-tab active" id="tabDocsBtn" onclick="adminTabSwitch('docs')">📄 Dokumen</button>
+          <button class="admin-tab" id="tabFacesBtn" onclick="adminTabSwitch('faces')">👤 Face Registry</button>
+        </div>
+        <div class="admin-body">
+          <div id="adminMsg" class="admin-msg"></div>
+          <!-- Tab: Dokumen -->
+          <div class="tab-panel active" id="tabDocsPanel">
+            <label class="doc-upload-area" id="docDropZone">
+              <input type="file" id="docFileInput" accept=".pdf,.docx,.txt" />
+              <div id="docUploadText">📁 Klik atau drag file ke sini<br><small style="color:#475569">PDF, DOCX, TXT — maks. 10 MB</small></div>
+            </label>
+            <div id="docProgressText" style="display:none;font-size:12px;color:#93c5fd;text-align:center;"></div>
+            <div>
+              <div class="admin-entries-header">
+                <span id="docCount">Memuat...</span>
+              </div>
+            </div>
+          <div class="doc-list" id="docList">
+            <div style="color:#475569;font-size:13px;text-align:center;padding:20px;">Memuat daftar dokumen...</div>
+          </div>
+          </div>
+
+          <!-- Tab: Face Registry -->
+          <div class="tab-panel" id="tabFacesPanel">
+            <div class="admin-form">
+              <h3 style="margin-top:0;">👤 Registrasi Wajah</h3>
+              <div class="admin-field">
+                <label>Nama User Terdaftar</label>
+                <input class="admin-input" id="faceDisplayName" placeholder="contoh: Bapak Andi" />
+              </div>
+              <div class="admin-field">
+                <label>Foto Wajah (1-3 file)</label>
+                <input class="admin-input" type="file" id="faceFiles" accept="image/*" multiple />
+                <span class="admin-hint">Setiap foto harus berisi tepat 1 wajah yang jelas.</span>
+              </div>
+              <div class="admin-btn-row">
+                <button class="btn-primary" id="faceRegisterBtn">➕ Daftarkan Wajah</button>
+              </div>
+              <div id="faceUploadProgress" style="display:none;font-size:12px;color:#93c5fd;margin-top:8px;"></div>
+            </div>
+            <div>
+              <div class="admin-entries-header">
+                <span id="faceCount">Memuat...</span>
+              </div>
+            </div>
+            <div class="doc-list" id="faceList">
+              <div style="color:#475569;font-size:13px;text-align:center;padding:20px;">Memuat daftar wajah...</div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    const state = {
+      sessionId: null,
+      isRecording: false,
+      recognition: null,
+    };
+
+    let _autoProximityTimer = null;
+    let _autoProximityBusy = false;
+    let _autoProximityFailures = 0;
+    let _autoBusyRecoverCount = 0;
+    let _autoSessionReleaseTimer = null;
+    let _missingFaceStreak = 0;
+    let _handoverStartAtMs = 0;
+    let _aiErrorStreak = 0;
+    let _lastAutoResetAtMs = 0;
+
+    const $ = (id) => document.getElementById(id);
+    const kiosk = $("kiosk");
+    const speechBubble = $("speechBubble");
+    const avatarStage = $("avatarStage");
+    const waveform = $("waveform");
+    const presenceDot = $("presenceDot");
+    const statusText = $("statusText");
+    const autoDetectBadge = $("autoDetectBadge");
+    const faceDetectBadge = $("faceDetectBadge");
+    const micHint = $("micHint");
+    const chatOverlay = $("chatOverlay");
+    const chatMessages = $("chatMessages");
+    const chatInput = $("chatInput");
+    const btnSpeak = $("btnSpeak");
+    const micSection = document.querySelector(".mic-section");
+    const confirmPanel = $("confirmPanel");
+    const confirmTitle = $("confirmTitle");
+    const confirmYesBtn = $("confirmYesBtn");
+    const confirmNoBtn = $("confirmNoBtn");
+    const visitorFormPanel = $("visitorFormPanel");
+    const visitorFormEmployee = $("visitorFormEmployee");
+    const visitorNameInput = $("visitorNameInput");
+    const visitorPhoneInput = $("visitorPhoneInput");
+    const visitorCompanyInput = $("visitorCompanyInput");
+    const visitorPurposeInput = $("visitorPurposeInput");
+    const visitorFormSubmitBtn = $("visitorFormSubmitBtn");
+    const visitorFormClearBtn = $("visitorFormClearBtn");
+    const visitorFormSuccess = $("visitorFormSuccess");
+
+    const LONG_TEXT_CHAR_THRESHOLD = 170;
+    const LONG_TEXT_WORD_THRESHOLD = 30;
+    const FACE_BOX_RATIO_THRESHOLD = 0.08;
+    const AUTO_PROXIMITY_POLL_MS = 500;  // poll setiap 500ms — mengurangi noise deteksi
+    const MISSING_FACE_STREAK_THRESHOLD = 8;  // 8 × 500ms = 4 detik absen berturut sebelum sesi berakhir
+    const AUTO_SESSION_RELEASE_MS = 90000; // 90 detik idle sebelum auto-release sesi
+    let _speechSyncTimer = null;
+    let _speechStartAtMs = 0;
+    let _speechFullText = "";
+    let _speechDisplayTokens = [];
+    let _speechLastCharIndex = 0;
+    let _speechVisibleFallbackTimer = null;
+    let _guidedUiTimer = null;
+    let _pendingGuidedUi = null;
+    let _deferGuidedUiUntilSpeechEnd = false;
+    const DEFAULT_UNKNOWN_GREETING = "Selamat datang di PT AKEBONO BRAKE ASTRA INDONESIA. Ada yang bisa saya bantu?";
+    let _speechAutoHideTimer = null;
+
+    async function api(path, method = "GET", body = null, timeoutMs = 30000) {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), Math.max(1000, Number(timeoutMs) || 30000));
+      const options = { method, headers: { "Content-Type": "application/json" }, signal: controller.signal };
+      if (body) options.body = JSON.stringify(body);
+      let response;
+      try {
+        response = await fetch(path, options);
+      } catch (error) {
+        if (error && error.name === "AbortError") {
+          const timeoutError = new Error("Request timeout");
+          timeoutError.status = 408;
+          timeoutError.detail = "request timeout";
+          throw timeoutError;
+        }
+        throw error;
+      } finally {
+        window.clearTimeout(timer);
+      }
+      if (response.status === 204) return null;
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const err = new Error(data.detail || JSON.stringify(data));
+        err.status = response.status;
+        err.detail = data.detail || '';
+        throw err;
+      }
+      return data;
+    }
+
+    function setStatus(text, active = false) {
+      statusText.textContent = text;
+      presenceDot.classList.toggle("active", active);
+    }
+
+    function setAutoDetectIndicator(enabled, reason = "") {
+      if (!autoDetectBadge) return;
+      autoDetectBadge.classList.remove("on", "off");
+      autoDetectBadge.classList.add(enabled ? "on" : "off");
+      autoDetectBadge.textContent = enabled
+        ? "Auto detect: ON"
+        : `Auto detect: OFF${reason ? " • " + reason : ""}`;
+    }
+
+    function setFaceIndicator(mode, detail = "") {
+      if (!faceDetectBadge) return;
+      faceDetectBadge.classList.remove("detected", "searching", "none");
+      if (mode === "detected") {
+        faceDetectBadge.classList.add("detected");
+        faceDetectBadge.textContent = "Face: terdeteksi";
+        return;
+      }
+      if (mode === "searching") {
+        faceDetectBadge.classList.add("searching");
+        faceDetectBadge.textContent = "Face: mencari...";
+        return;
+      }
+      faceDetectBadge.classList.add("none");
+      faceDetectBadge.textContent = detail ? `Face: ${detail}` : "Face: tidak terdeteksi";
+    }
+
+
+
+    function isCameraFailureMessage(message) {
+      const msg = String(message || "").toLowerCase();
+      if (!msg) return false;
+      if (msg.includes("no face detected")) return false;
+      if (msg.includes("face too far")) return false;
+      const cameraFailureHints = [
+        "camera proximity detection failed",
+        "camera presence check failed",
+        "camera unavailable",
+        "camera frame timeout",
+        "camera stream timeout",
+        "kamera bermasalah",
+        "kamera error",
+      ];
+      return cameraFailureHints.some((hint) => msg.includes(hint));
+    }
+
+    function _estimateSpeechDurationSeconds(text) {
+      const normalized = String(text || "").trim();
+      const chars = Math.max(1, normalized.length);
+      const words = Math.max(1, normalized.split(/\s+/).filter(Boolean).length);
+      return Math.max(1.4, chars / 11, words / 2.2);
+    }
+
+    function _scheduleSpeechAutoHide(durationSec) {
+      if (_speechAutoHideTimer) {
+        clearTimeout(_speechAutoHideTimer);
+        _speechAutoHideTimer = null;
+      }
+      const waitMs = Math.max(0, Math.floor(durationSec * 1000));
+      _speechAutoHideTimer = window.setTimeout(() => {
+        const audioPlaying = !!(_currentAudio && !_currentAudio.paused && !_currentAudio.ended);
+        const browserSpeaking = !!(window.speechSynthesis && window.speechSynthesis.speaking);
+        if (audioPlaying || browserSpeaking) {
+          _scheduleSpeechAutoHide(0.8);
+          return;
+        }
+        if (_avatarState === 'SPEAKING') {
+          if (_speechFullText) _renderSpeechProgress(_speechFullText.length);
+          setAvatarState(_pendingGoodbye ? 'GOODBYE' : 'IDLE');
+          _pendingGoodbye = false;
+          setStatus('Siap', true);
+          _currentAudio = null;
+          hideSpeech();
+          flushPendingGuidedUi();
+        }
+      }, waitMs);
+    }
+
+    function _clearAutoSessionReleaseTimer() {
+      if (_autoSessionReleaseTimer) {
+        clearTimeout(_autoSessionReleaseTimer);
+        _autoSessionReleaseTimer = null;
+      }
+    }
+
+    function _scheduleAutoSessionRelease(sessionId, waitMs = AUTO_SESSION_RELEASE_MS) {
+      _clearAutoSessionReleaseTimer();
+      _autoSessionReleaseTimer = window.setTimeout(async () => {
+        if (!sessionId || state.sessionId !== sessionId) return;
+        if (state.isRecording) return;
+        if (_avatarState === 'LISTENING' || _avatarState === 'THINKING' || _avatarState === 'SPEAKING') return;
+        try {
+          await api("/session/end", "POST", { session_id: sessionId, reason: "auto_idle" });
+        } catch (_) {
+        }
+        if (state.sessionId === sessionId) {
+          state.sessionId = null;
+          kiosk.classList.remove("user-near");
+          setStatus("Standby mode • Menunggu visitor", false);
+          setFaceIndicator("searching");
+        }
+      }, waitMs);
+    }
+
+    function _isLongSpeechText(message) {
+      const txt = (message || "").trim();
+      if (!txt) return false;
+      const words = txt.split(/\s+/).filter(Boolean).length;
+      return txt.length >= LONG_TEXT_CHAR_THRESHOLD || words >= LONG_TEXT_WORD_THRESHOLD || txt.includes("\n");
+    }
+
+    function _isMeaningfulResponse(message) {
+      const txt = String(message ?? "").trim();
+      if (!txt) return false;
+      return !/^[.\-–—_~\s]+$/.test(txt);
+    }
+
+    function _setSpeechLayoutMode(enabled) {
+      avatarStage.classList.toggle("long-text-mode", enabled);
+    }
+
+    function _setResponseLayoutMode(enabled) {
+      avatarStage.classList.toggle("has-response", enabled);
+    }
+
+    function _stopSpeechSync() {
+      if (_speechSyncTimer) {
+        clearInterval(_speechSyncTimer);
+        _speechSyncTimer = null;
+      }
+      if (_speechVisibleFallbackTimer) {
+        clearTimeout(_speechVisibleFallbackTimer);
+        _speechVisibleFallbackTimer = null;
+      }
+      if (_speechAutoHideTimer) {
+        clearTimeout(_speechAutoHideTimer);
+        _speechAutoHideTimer = null;
+      }
+    }
+
+    function _escapeHtml(text) {
+      return String(text)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
+    }
+
+    function _buildSpeechTokens(text) {
+      const raw = String(text || "");
+      const parts = raw.match(/(\s+|[^\s]+)/g) || [];
+      const tokens = [];
+      let cursor = 0;
+      for (const part of parts) {
+        const start = cursor;
+        const end = cursor + part.length;
+        cursor = end;
+        tokens.push({
+          text: part,
+          start,
+          end,
+          isWord: /[A-Za-z0-9]/.test(part),
+        });
+      }
+      return tokens;
+    }
+
+    function _renderSpeechProgress(charIndex) {
+      const safeIndex = Math.max(0, Math.min(charIndex, _speechFullText.length));
+      _speechLastCharIndex = safeIndex;
+      speechBubble.textContent = _speechFullText;
+      speechBubble.scrollTop = 0;
+    }
+
+    function _startSpeechProgressive(text) {
+      _stopSpeechSync();
+      // Cancel any pending showSpeech auto-hide timer (e.g. "Sedang memproses" 2.5s timer)
+      window.clearTimeout(showSpeech.timer);
+      showSpeech.timer = null;
+      _speechStartAtMs = 0;
+      _speechFullText = (text || "").trim();
+      _speechDisplayTokens = _buildSpeechTokens(_speechFullText);
+      _speechLastCharIndex = _speechFullText.length;
+      _setResponseLayoutMode(true);
+      _setSpeechLayoutMode(_isLongSpeechText(_speechFullText));
+      speechBubble.innerHTML = "";
+      speechBubble.classList.add("show");
+      _renderSpeechProgress(_speechFullText.length);
+      _speechVisibleFallbackTimer = window.setTimeout(() => {
+        if (_speechFullText && _speechLastCharIndex === 0) {
+          _renderSpeechProgress(_speechFullText.length);
+        }
+      }, 550);
+    }
+
+    function showSpeech(message, ms = 6000, asResponse = false) {
+      _stopSpeechSync();
+      _speechFullText = "";
+      _speechDisplayTokens = [];
+      speechBubble.innerHTML = "";
+      speechBubble.textContent = message;
+      _setResponseLayoutMode(asResponse);
+      _setSpeechLayoutMode(_isLongSpeechText(message));
+      speechBubble.classList.add("show");
+      window.clearTimeout(showSpeech.timer);
+      // ms = 0 means "stay until explicitly hidden" (controlled by TTS end events)
+      if (ms > 0) {
+        showSpeech.timer = window.setTimeout(() => {
+          if (asResponse) {
+            hideSpeech();
+          } else {
+            speechBubble.classList.remove("show");
+          }
+        }, ms);
+      }
+    }
+
+    function hideSpeech(force = false) {
+      // Never hide while audio / browser TTS is actively playing, unless forced.
+      if (!force) {
+        const audioPlaying = !!(_currentAudio && !_currentAudio.paused && !_currentAudio.ended);
+        const browserSpeaking = !!(window.speechSynthesis && window.speechSynthesis.speaking);
+        if (audioPlaying || browserSpeaking) return;
+      }
+      _stopSpeechSync();
+      _speechStartAtMs = 0;
+      _speechFullText = "";
+      _speechDisplayTokens = [];
+      _speechLastCharIndex = 0;
+      _setResponseLayoutMode(false);
+      _setSpeechLayoutMode(false);
+      window.clearTimeout(showSpeech.timer);
+      speechBubble.classList.remove("show");
+    }
+
+    function showTyping() {
+      _setResponseLayoutMode(false);
+      _setSpeechLayoutMode(false);
+      speechBubble.innerHTML = "";
+      speechBubble.classList.remove("show");
+    }
+
+    function setWaveformMode(mode = "idle") {
+      const active = mode === "listening" || mode === "speaking";
+      waveform.classList.toggle("listening", active);
+      waveform.classList.toggle("speaking", mode === "speaking");
+      btnSpeak.classList.toggle("recording", mode === "listening");
+    }
+
+    function setListening(active) {
+      setWaveformMode(active ? "listening" : "idle");
+      micHint.textContent = active ? "Mendengarkan... (tekan untuk berhenti)" : "Tekan untuk bicara";
+    }
+
+    function setMicVisible(visible) {
+      if (!micSection) return;
+      micSection.classList.toggle("hidden", !visible);
+      if (!visible && state.isRecording) {
+        stopRecognition();
+      }
+    }
+
+    function resetVisitorFormFields() {
+      if (visitorNameInput) visitorNameInput.value = "";
+      if (visitorPhoneInput) visitorPhoneInput.value = "";
+      if (visitorCompanyInput) visitorCompanyInput.value = "";
+      if (visitorPurposeInput) visitorPurposeInput.value = "";
+    }
+
+    function hideGuidedPanels() {
+      if (_guidedUiTimer) {
+        clearTimeout(_guidedUiTimer);
+        _guidedUiTimer = null;
+      }
+      if (confirmPanel) confirmPanel.classList.remove("show");
+      if (visitorFormPanel) visitorFormPanel.classList.remove("show");
+      if (visitorFormEmployee) visitorFormEmployee.textContent = "Tujuan: -";
+      if (visitorFormSuccess) visitorFormSuccess.classList.remove("show");
+      setMicVisible(true);
+    }
+
+    function _isGuidedInteractionActive() {
+      const confirmActive = !!(confirmPanel && confirmPanel.classList.contains("show"));
+      const formActive = !!(visitorFormPanel && visitorFormPanel.classList.contains("show"));
+      return confirmActive || formActive || !!_deferGuidedUiUntilSpeechEnd;
+    }
+
+    function _extractEmployeeFromPrompt(text) {
+      const msg = String(text || "");
+      const patterns = [
+        /menghubungi\s+([A-Za-z][A-Za-z\s]{1,40})/i,
+        /bertemu\s+dengan\s+([A-Za-z][A-Za-z\s]{1,40})/i,
+      ];
+      for (const pattern of patterns) {
+        const match = msg.match(pattern);
+        if (match && match[1]) {
+          const value = match[1].replace(/\s+/g, " ").trim();
+          return value.replace(/[.,;:!?]+$/, "");
+        }
+      }
+      return "-";
+    }
+
+    function _isShortConfirmationPrompt(text) {
+      const msg = String(text || "").trim();
+      if (!msg || msg.length > 180) return false;
+      const rules = [
+        /apakah\s+benar/i,
+        /apakah\s+anda\s+sudah\s+memiliki\s+janji/i,
+        /mohon\s+konfirmasi/i,
+        /jawab\s+'?ya'?\s+atau\s+'?tidak'?/i,
+      ];
+      return rules.some((r) => r.test(msg));
+    }
+
+    function _isVisitorFormPrompt(text) {
+      const msg = String(text || "").toLowerCase();
+      const asksData = msg.includes("mohon mengisi data berikut") || msg.includes("data belum lengkap");
+      const hasFieldHints = msg.includes("nama anda") && msg.includes("nomor telepon");
+      return asksData || hasFieldHints;
+    }
+
+    function _showConfirmPanel(questionText) {
+      if (!confirmPanel || !confirmTitle) return;
+      confirmTitle.textContent = questionText || "Mohon konfirmasi";
+      confirmPanel.classList.add("show");
+      if (visitorFormPanel) visitorFormPanel.classList.remove("show");
+      if (visitorFormSuccess) visitorFormSuccess.classList.remove("show");
+      setMicVisible(false);
+    }
+
+    function _showVisitorForm(responseText) {
+      if (!visitorFormPanel) return;
+      if (confirmPanel) confirmPanel.classList.remove("show");
+      visitorFormPanel.classList.add("show");
+      if (visitorFormSuccess) visitorFormSuccess.classList.remove("show");
+      if (visitorFormEmployee) {
+        const employee = _extractEmployeeFromPrompt(responseText);
+        visitorFormEmployee.textContent = `Tujuan: ${employee}`;
+      }
+      setMicVisible(false);
+      if (visitorNameInput) visitorNameInput.focus();
+    }
+
+    function _resolveGuidedUiFromResponse(responseText) {
+      if (_isVisitorFormPrompt(responseText)) {
+        return { type: "form", text: responseText };
+      }
+      if (_isShortConfirmationPrompt(responseText)) {
+        return { type: "confirm", text: responseText };
+      }
+      return null;
+    }
+
+    function queueGuidedUiFromResponse(responseText) {
+      _pendingGuidedUi = _resolveGuidedUiFromResponse(responseText);
+      _deferGuidedUiUntilSpeechEnd = !!_pendingGuidedUi;
+      if (_deferGuidedUiUntilSpeechEnd) {
+        hideGuidedPanels();
+      } else {
+        _deferGuidedUiUntilSpeechEnd = false;
+      }
+    }
+
+    function flushPendingGuidedUi() {
+      if (!_pendingGuidedUi) {
+        _deferGuidedUiUntilSpeechEnd = false;
+        return;
+      }
+      const pending = _pendingGuidedUi;
+      _pendingGuidedUi = null;
+      _deferGuidedUiUntilSpeechEnd = false;
+      if (_guidedUiTimer) {
+        clearTimeout(_guidedUiTimer);
+        _guidedUiTimer = null;
+      }
+      _guidedUiTimer = window.setTimeout(() => {
+        _guidedUiTimer = null;
+        if (pending.type === "confirm") {
+          _showConfirmPanel(pending.text || "");
+          return;
+        }
+        if (pending.type === "form") {
+          _showVisitorForm(pending.text || "");
+          return;
+        }
+        hideGuidedPanels();
+      }, 140);
+    }
+
+    function _isOutputActive() {
+      const audioPlaying = !!(_currentAudio && !_currentAudio.paused && !_currentAudio.ended);
+      const browserSpeaking = !!(window.speechSynthesis && window.speechSynthesis.speaking);
+      return _avatarState === 'SPEAKING' || audioPlaying || browserSpeaking;
+    }
+
+    function interruptCurrentResponse() {
+      _pendingGoodbye = false;
+      _pendingGuidedUi = null;
+      _deferGuidedUiUntilSpeechEnd = false;
+      if (_currentAudio) {
+        try {
+          _currentAudio.pause();
+          _currentAudio.currentTime = 0;
+        } catch (_) {
+        }
+        _currentAudio = null;
+      }
+      if (window.speechSynthesis) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch (_) {
+        }
+      }
+      _stopSpeechSync();
+      hideSpeech(true);
+      setWaveformMode("idle");
+      setAvatarState('IDLE');
+      setStatus("Respon dihentikan", false);
+      window.setTimeout(() => {
+        if (!state.isRecording && _avatarState === 'IDLE' && !state.sessionId) {
+          setStatus("Standby mode • Menunggu visitor", false);
+        }
+      }, 900);
+    }
+
+    async function probeAutoProximity() {
+      if (_autoProximityBusy) return;
+      if (state.isRecording) return;
+      if (!state.sessionId && (_avatarState === 'LISTENING' || _avatarState === 'THINKING' || _avatarState === 'SPEAKING')) return;
+
+      _autoProximityBusy = true;
+      try {
+        if (state.sessionId) {
+          // Keep session alive during guided confirmation/form steps.
+          // Camera can miss faces while users type on the kiosk screen.
+          if (_isGuidedInteractionActive()) {
+            _missingFaceStreak = 0;
+            return;
+          }
+
+          const presence = await api("/vision/camera-presence", "POST", {
+            box_ratio_threshold: FACE_BOX_RATIO_THRESHOLD,
+            sample_frames: 2,  // 2 frame = lebih tahan noise
+            camera_index: 0,
+          });
+
+          if (presence && presence.present) {
+            _missingFaceStreak = 0;
+            _handoverStartAtMs = 0;
+            kiosk.classList.add("user-near");
+            setFaceIndicator("detected");
+            return;
+          }
+
+          if (_missingFaceStreak === 0) {
+            _handoverStartAtMs = performance.now();
+          }
+          _missingFaceStreak += 1;
+          if (_missingFaceStreak >= MISSING_FACE_STREAK_THRESHOLD) {
+            const activeSessionId = state.sessionId;
+            const handoverMs = _handoverStartAtMs ? (performance.now() - _handoverStartAtMs) : 0;
+            console.info(`[obs] handover_ms=${Math.round(handoverMs)}`);
+            _missingFaceStreak = 0;
+            _handoverStartAtMs = 0;
+            _clearAutoSessionReleaseTimer();
+            try {
+              await api("/session/end", "POST", { session_id: activeSessionId, reason: "visitor_left" });
+            } catch (_) {
+            }
+            if (state.sessionId === activeSessionId) {
+              state.sessionId = null;
+            }
+            hideGuidedPanels();
+            kiosk.classList.remove("user-near");
+            setStatus("Visitor keluar jangkauan • Menunggu visitor baru", false);
+            setFaceIndicator("searching");
+            setTimeout(() => { probeAutoProximity(); }, 0);
+          }
+          return;
+        }
+
+        setFaceIndicator("searching");
+        const auto = await api("/vision/proximity-detect-auto", "POST", {
+          threshold_m: 1.0,
+          box_ratio_threshold: FACE_BOX_RATIO_THRESHOLD,
+          sample_frames: 1,
+          camera_index: 0,
+          known_face_id: null,
+          frame_count: 1,
+        });
+
+        _autoProximityFailures = 0;
+        _missingFaceStreak = 0;
+
+        const autoMessage = String(auto?.message || "");
+        if (
+          !state.sessionId &&
+          !auto?.session_started &&
+          autoMessage.toLowerCase().includes("busy in state conversing")
+        ) {
+          _autoBusyRecoverCount += 1;
+          if (_autoBusyRecoverCount >= 6) {
+            try {
+              await api("/system/reset", "POST", {});
+              _autoBusyRecoverCount = 0;
+              setStatus("Sesi lama direset • Menunggu visitor", false);
+              setFaceIndicator("searching");
+            } catch (_) {
+              // keep polling; manual fallback remains available
+            }
+          }
+          return;
+        }
+        _autoBusyRecoverCount = 0;
+
+        if (auto && auto.session_started && auto.face_result && auto.face_result.session_id) {
+          state.sessionId = auto.face_result.session_id;
+          hideGuidedPanels();
+          kiosk.classList.add("user-near");
+          setFaceIndicator("detected");
+          const greetingText = (auto.face_result.greeting || DEFAULT_UNKNOWN_GREETING).trim();
+          _scheduleAutoSessionRelease(state.sessionId, AUTO_SESSION_RELEASE_MS);
+          setStatus("Visitor terdeteksi • Siap melayani", true);
+          showSpeech(greetingText, 0, true);
+          addChatMsg("bot", greetingText);
+          if (auto.face_result.tts_audio_path) {
+            speakServerAudio(auto.face_result.tts_audio_path, greetingText);
+          } else {
+            speakBrowser(greetingText);
+          }
+          return;
+        }
+
+        if (auto && auto.within_range && !auto.session_started && !state.sessionId) {
+          const autoMessage = String(auto?.message || "").toLowerCase();
+          if (autoMessage.includes("greeting cooldown")) {
+            const manualFace = await api("/session/start", "POST", {
+              visitor_name: "Visitor",
+              recognized: false,
+            });
+            if (manualFace && manualFace.session_id) {
+              state.sessionId = manualFace.session_id;
+              hideGuidedPanels();
+              kiosk.classList.add("user-near");
+              setFaceIndicator("detected");
+              _scheduleAutoSessionRelease(state.sessionId, AUTO_SESSION_RELEASE_MS);
+              setStatus("Visitor terdeteksi • Siap melayani", true);
+              const manualGreeting = String(manualFace.greeting || DEFAULT_UNKNOWN_GREETING).trim();
+              showSpeech(manualGreeting, 0, true);
+              addChatMsg("bot", manualGreeting);
+              if (manualFace.tts_audio_path) {
+                speakServerAudio(manualFace.tts_audio_path, manualGreeting);
+              } else {
+                speakBrowser(manualGreeting);
+              }
+              return;
+            }
+          }
+        }
+
+        if (auto && auto.within_range) {
+          kiosk.classList.add("user-near");
+          setFaceIndicator("detected");
+        } else {
+          _missingFaceStreak = 0;
+          kiosk.classList.remove("user-near");
+          const msg = auto && auto.message ? String(auto.message) : "";
+          if (isCameraFailureMessage(msg)) {
+            setFaceIndicator("none", "kamera bermasalah");
+          } else {
+            setFaceIndicator("none", "tidak terdeteksi");
+          }
+        }
+      } catch (err) {
+        _autoProximityFailures += 1;
+        setFaceIndicator("none", "kamera error");
+        // Stop polling when endpoint is unavailable, keep kiosk usable via manual trigger.
+        if ((err && err.status === 404) || _autoProximityFailures >= 6) {
+          stopAutoProximityPolling("kamera tidak tersedia");
+        }
+      } finally {
+        _autoProximityBusy = false;
+      }
+    }
+
+    function startAutoProximityPolling() {
+      if (_autoProximityTimer) return;
+      _autoProximityFailures = 0;
+      setAutoDetectIndicator(true);
+      _autoProximityTimer = window.setInterval(() => {
+        probeAutoProximity();
+      }, AUTO_PROXIMITY_POLL_MS);
+    }
+
+    function stopAutoProximityPolling(reason = "") {
+      if (!_autoProximityTimer) return;
+      window.clearInterval(_autoProximityTimer);
+      _autoProximityTimer = null;
+      setAutoDetectIndicator(false, reason);
+    }
+
+    async function ensureSession() {
+      if (state.sessionId) return state.sessionId;
+      // Try webcam auto proximity first (alat seadanya), then fallback chain.
+      try {
+        const auto = await api("/vision/proximity-detect-auto", "POST", {
+          threshold_m: 1.0,
+          box_ratio_threshold: FACE_BOX_RATIO_THRESHOLD,
+          sample_frames: 1,
+          camera_index: 0,
+          known_face_id: null,
+          frame_count: 1,
+        });
+        if (auto && auto.session_started && auto.face_result && auto.face_result.session_id) {
+          state.sessionId = auto.face_result.session_id;
+          hideGuidedPanels();
+          return state.sessionId;
+        }
+      } catch (err) {
+        if (!(err && (err.status === 400 || err.status === 409))) {
+          // ignore and continue fallback chain
+        }
+      }
+
+      // Fallback: proximity-trigger flow with synthetic distance.
+      try {
+        const prox = await api("/vision/proximity-detect", "POST", {
+          distance_m: 0.8,
+          threshold_m: 1.0,
+          known_face_id: null,
+          frame_count: 1,
+        });
+        if (prox && prox.session_started && prox.face_result && prox.face_result.session_id) {
+          state.sessionId = prox.face_result.session_id;
+          hideGuidedPanels();
+          return state.sessionId;
+        }
+      } catch (err) {
+        if (!(err && err.status === 409)) {
+          // ignore and continue fallback chain
+        }
+      }
+
+      // Try face-detect next; if 409 (system not idle), force-reset then retry once
+      try {
+        const face = await api("/vision/detect-face", "POST", { known_face_id: null, frame_count: 1 });
+        state.sessionId = face.session_id;
+        hideGuidedPanels();
+        return state.sessionId;
+      } catch (err) {
+        if (err.status === 409) {
+          // System stuck in non-IDLE state — force-reset, then retry
+          try { await api("/system/reset", "POST", {}); } catch (_) {}
+          await new Promise(r => setTimeout(r, 300));
+          try {
+            const face = await api("/vision/detect-face", "POST", { known_face_id: null, frame_count: 1 });
+            state.sessionId = face.session_id;
+            hideGuidedPanels();
+            return state.sessionId;
+          } catch (_) {}
+        }
+      }
+
+      // Final fallback: manual session
+      const face = await api("/session/start", "POST", { visitor_name: "Visitor", recognized: false });
+      state.sessionId = face.session_id;
+      hideGuidedPanels();
+      return state.sessionId;
+    }
+
+    async function sendUserText(text) {
+      if (!text) return;
+      _clearAutoSessionReleaseTimer();
+      setStatus("Memproses...", true);
+      showTyping();
+      setAvatarState('THINKING');
+
+      const maybeAutoReset = async (reason = "") => {
+        const now = Date.now();
+        const cooldownMs = 10000;
+        if (_aiErrorStreak < 2) return false;
+        if (now - _lastAutoResetAtMs < cooldownMs) return false;
+        _lastAutoResetAtMs = now;
+        try {
+          await api("/system/reset", "POST", {});
+          state.sessionId = null;
+          setStatus("Sesi direset otomatis. Mencoba lagi...", true);
+          if (reason) console.info("[auto-recover] reason=", reason);
+          await new Promise((resolve) => setTimeout(resolve, 320));
+          return true;
+        } catch (_) {
+          return false;
+        }
+      };
+
+      const handleResponse = (response) => {
+        _aiErrorStreak = 0;
+        const rawResponseText = (response && typeof response === "object") ? response.response : response;
+        const responseText = _isMeaningfulResponse(rawResponseText)
+          ? String(rawResponseText).trim()
+          : "Maaf, saya belum menangkap jawaban. Silakan ulangi pertanyaan Anda.";
+        queueGuidedUiFromResponse(responseText);
+        _startSpeechProgressive(responseText);
+        setStatus("Siap", true);
+        addChatMsg("bot", responseText);
+        // Mark end_session so avatar shows GOODBYE after TTS finishes
+        if (response.intent === 'end_session') {
+          _pendingGoodbye = true;
+          // Backend already closes the session; release local session so auto-proximity
+          // can pick up the next visitor immediately.
+          state.sessionId = null;
+          _clearAutoSessionReleaseTimer();
+          _pendingGuidedUi = null;
+          _deferGuidedUiUntilSpeechEnd = false;
+          hideGuidedPanels();
+        }
+        if (response.tts_audio_path) {
+          speakServerAudio(response.tts_audio_path, responseText);
+        } else {
+          speakBrowser(responseText);
+        }
+      };
+
+      try {
+        const sessionId = await ensureSession();
+        const response = await api("/conversation/input", "POST", { session_id: sessionId, text }, 14000);
+        handleResponse(response);
+      } catch (error) {
+        const detail = error.detail || error.message || '';
+        _aiErrorStreak += 1;
+        const isBusy = error.status === 409 && detail.toLowerCase().includes('sedang menjawab');
+        if (isBusy) {
+          // System is still processing previous request — just notify, keep session
+          showSpeech("Sedang memproses jawaban, mohon tunggu sebentar.", 2500, true);
+          setStatus("Sedang memproses...", true);
+          return;
+        }
+
+        // Repeated AI/session failures: auto reset once, then retry once.
+        const recovered = await maybeAutoReset(detail);
+        if (recovered) {
+          try {
+            const sessionId = await ensureSession();
+            const response = await api("/conversation/input", "POST", { session_id: sessionId, text }, 14000);
+            handleResponse(response);
+            return;
+          } catch (_) {
+          }
+        }
+
+        // Session expired / invalid (400) or unrecoverable 409 — start fresh
+        if (error.status === 400 || error.status === 409) {
+          state.sessionId = null;
+          try {
+            const sessionId = await ensureSession();
+            const response = await api("/conversation/input", "POST", { session_id: sessionId, text }, 14000);
+            handleResponse(response);
+            return;
+          } catch (_) {}
+        }
+        showSpeech("Mohon maaf, terjadi kendala. Silakan coba lagi.", 6000, true);
+        setStatus("Gagal terhubung ke AI", false);
+        addChatMsg("bot", "Maaf, terjadi kendala. Silakan coba lagi.");
+      }
+    }
+
+    // ── Server TTS Audio (Coqui XTTS output + compatible fallback) ────────
+    let _currentAudio = null;
+
+    function speakServerAudio(audioPath, fallbackText) {
+      // Stop any ongoing audio
+      if (_currentAudio) { _currentAudio.pause(); _currentAudio = null; }
+      window.speechSynthesis && window.speechSynthesis.cancel();
+
+      const audio = new Audio('/' + audioPath);
+      _currentAudio = audio;
+
+      const estimateDurationSec = () => {
+        const chars = Math.max(1, _speechFullText.length);
+        return Math.max(1.2, chars / 18);
+      };
+
+      const syncByAudioClock = () => {
+        if (!_speechFullText) return;
+        const duration = Number.isFinite(audio.duration) && audio.duration > 0
+          ? audio.duration
+          : estimateDurationSec();
+        const progress = Math.min(1, Math.max(0, audio.currentTime / duration));
+        const targetIndex = Math.floor(_speechFullText.length * progress);
+        _renderSpeechProgress(targetIndex);
+      };
+
+      const syncByElapsedClock = () => {
+        if (!_speechFullText || !_speechStartAtMs) return;
+        const elapsedSec = Math.max(0, (performance.now() - _speechStartAtMs) / 1000);
+        const progress = Math.min(1, elapsedSec / estimateDurationSec());
+        const targetIndex = Math.floor(_speechFullText.length * progress);
+        _renderSpeechProgress(targetIndex);
+      };
+
+      audio.onplay = () => {
+        console.info("[obs] audio_outcome=server_audio_ok");
+        setAvatarState('SPEAKING');
+        setWaveformMode('speaking');
+        setStatus('Berbicara...', true);
+        _startSpeechProgressive(fallbackText);
+        _speechStartAtMs = performance.now();
+        // Safety-only fallback timer — onended fires first under normal conditions.
+        // Use a generous buffer so this never cuts off the audio.
+        _scheduleSpeechAutoHide(_estimateSpeechDurationSeconds(fallbackText) * 1.8 + 6);
+        syncByElapsedClock();
+        audio.ontimeupdate = syncByAudioClock;
+        audio.onloadedmetadata = () => {
+          syncByAudioClock();
+          if (Number.isFinite(audio.duration) && audio.duration > 0) {
+            // Reschedule safety timer with real duration + generous buffer.
+            _scheduleSpeechAutoHide(audio.duration + 5);
+          }
+        };
+        _speechSyncTimer = window.setInterval(() => {
+          if (!_speechFullText) return;
+
+          const total = _speechFullText.length;
+          const estDuration = estimateDurationSec();
+          const elapsedSec = _speechStartAtMs ? Math.max(0, (performance.now() - _speechStartAtMs) / 1000) : 0;
+          const elapsedProgress = Math.min(1, elapsedSec / estDuration);
+
+          let audioProgress = 0;
+          if (Number.isFinite(audio.duration) && audio.duration > 0) {
+            audioProgress = Math.min(1, Math.max(0, audio.currentTime / audio.duration));
+          }
+
+          let targetIndex = Math.floor(total * Math.max(elapsedProgress, audioProgress));
+          if (targetIndex <= _speechLastCharIndex && _speechLastCharIndex < total) {
+            targetIndex = _speechLastCharIndex + 1;
+          }
+          _renderSpeechProgress(targetIndex);
+        }, 45);
+      };
+      audio.onended = () => {
+        if (_speechFullText) _renderSpeechProgress(_speechFullText.length);
+        setAvatarState(_pendingGoodbye ? 'GOODBYE' : 'IDLE');
+        setWaveformMode('idle');
+        _pendingGoodbye = false;
+        setStatus('Siap', true);
+        _currentAudio = null;
+        hideSpeech();
+        flushPendingGuidedUi();
+      };
+      audio.onerror = () => {
+        console.warn("[obs] audio_outcome=server_audio_fail_fallback_browser");
+        setStatus("Audio server gagal, fallback ke browser...", false);
+        // File not found or real TTS disabled — fall back to browser TTS
+        setWaveformMode('idle');
+        _currentAudio = null;
+        speakBrowser(fallbackText);
+      };
+
+      audio.play().catch((err) => {
+        console.warn("[obs] audio_outcome=server_audio_fail_fallback_browser", err);
+        setStatus("Audio server gagal, fallback ke browser...", false);
+        speakBrowser(fallbackText);
+      });
+    }
+
+    // ── Browser TTS (Web Speech Synthesis) ─────────────────────────────────
+    const avatarImg = $('avatarImg');
+
+    // ── Avatar State Machine ─────────────────────────────────────────────────
+    // States: IDLE | LISTENING | THINKING | SPEAKING | GOODBYE
+    // Falls back to video + CSS class gracefully when image files are missing.
+    const _AVATAR_IMGS = {
+      IDLE:      '/static/avatar/idle.png',
+      LISTENING: '/static/avatar/listening.png',
+      THINKING:  '/static/avatar/thinking.png',
+      SPEAKING:  '/static/avatar/speaking.png',
+      GOODBYE:   '/static/avatar/idle.png',   // no goodbye image — reuse idle
+    };
+    let _avatarState = 'IDLE';
+    let _pendingGoodbye = false;  // set true when end_session response received
+
+    function setAvatarState(state) {
+      if (_avatarState === state) return;
+      _avatarState = state;
+      _refreshMicButton();
+
+      const src = _AVATAR_IMGS[state] || _AVATAR_IMGS.IDLE;
+
+      if (state === 'IDLE') {
+        avatarImg.src = _AVATAR_IMGS.IDLE;
+        avatarImg.className = 'avatar state-idle';
+        avatarImg.style.opacity = '1';
+        return;
+      }
+
+      // Fade image in
+      avatarImg.style.opacity = '0';
+      avatarImg.className = `avatar state-${state.toLowerCase()}`;
+      avatarImg.src = src;
+      avatarImg.onerror = () => { avatarImg.src = _AVATAR_IMGS.IDLE; avatarImg.className = 'avatar state-idle'; };
+
+      // Trigger CSS opacity transition
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        avatarImg.style.opacity = '1';
+      }));
+
+      // Goodbye: auto-return to IDLE after 3 s
+      if (state === 'GOODBYE') {
+        setTimeout(() => { if (_avatarState === 'GOODBYE') setAvatarState('IDLE'); }, 3000);
+      }
+    }
+    // ────────────────────────────────────────────────────────────────────────
+
+    function speakBrowser(text) {
+      if (!window.speechSynthesis) return;
+      const speechText = String(text || "").trim();
+      if (!speechText) return;
+
+      const synth = window.speechSynthesis;
+      const pickVoice = () => {
+        const voices = synth.getVoices() || [];
+        return (
+          voices.find(v => String(v.lang || "").toLowerCase().startsWith('id')) ||
+          voices.find(v => String(v.lang || "").toLowerCase().startsWith('en')) ||
+          voices[0] ||
+          null
+        );
+      };
+
+      const buildUtter = () => {
+        const utter = new SpeechSynthesisUtterance(speechText);
+        utter.lang = 'id-ID';
+        utter.rate = 1.05;
+        utter.pitch = 1.0;
+        const voice = pickVoice();
+        if (voice) utter.voice = voice;
+        return utter;
+      };
+
+      let started = false;
+      let guardTimer = null;
+
+      const clearGuard = () => {
+        if (guardTimer) {
+          clearTimeout(guardTimer);
+          guardTimer = null;
+        }
+      };
+
+      const startSpeak = (isRetry = false) => {
+        const utter = buildUtter();
+
+        utter.onstart = () => {
+          started = true;
+          clearGuard();
+          console.info("[obs] audio_outcome=browser_fallback_ok");
+          setAvatarState('SPEAKING');
+          setWaveformMode('speaking');
+          setStatus('Berbicara...', true);
+          _startSpeechProgressive(speechText);
+          // Safety-only fallback timer — utter.onend fires first under normal conditions.
+          _scheduleSpeechAutoHide(_estimateSpeechDurationSeconds(speechText) * 1.8 + 6);
+        };
+
+        utter.onboundary = (event) => {
+          if (!_speechFullText || typeof event.charIndex !== "number") return;
+          _renderSpeechProgress(event.charIndex);
+        };
+
+        utter.onend = () => {
+          clearGuard();
+          if (_speechFullText) _renderSpeechProgress(_speechFullText.length);
+          setAvatarState(_pendingGoodbye ? 'GOODBYE' : 'IDLE');
+          setWaveformMode('idle');
+          _pendingGoodbye = false;
+          setStatus('Siap', true);
+          hideSpeech();
+          flushPendingGuidedUi();
+        };
+
+        utter.onerror = (event) => {
+          clearGuard();
+          const errCode = String(event && event.error ? event.error : "").toLowerCase();
+          if (!isRetry) {
+            guardTimer = setTimeout(() => startSpeak(true), 250);
+            return;
+          }
+          console.error("[obs] audio_outcome=all_audio_fail", errCode || event);
+          setStatus("Audio tidak tersedia. Periksa izin autoplay/suara browser.", false);
+          setWaveformMode('idle');
+          setAvatarState('IDLE');
+          hideSpeech();
+          flushPendingGuidedUi();
+        };
+
+        try {
+          synth.cancel();
+          synth.resume();
+        } catch (_) {
+        }
+        synth.speak(utter);
+
+        clearGuard();
+        guardTimer = setTimeout(() => {
+          if (started || isRetry) return;
+          try {
+            synth.cancel();
+            synth.resume();
+          } catch (_) {
+          }
+          startSpeak(true);
+        }, 1200);
+      };
+
+      if ((synth.getVoices() || []).length > 0) {
+        startSpeak(false);
+        return;
+      }
+
+      let voiceReady = false;
+      const onVoicesChanged = () => {
+        if (voiceReady) return;
+        voiceReady = true;
+        synth.removeEventListener('voiceschanged', onVoicesChanged);
+        startSpeak(false);
+      };
+      synth.addEventListener('voiceschanged', onVoicesChanged);
+      setTimeout(() => {
+        if (voiceReady) return;
+        voiceReady = true;
+        synth.removeEventListener('voiceschanged', onVoicesChanged);
+        startSpeak(false);
+      }, 600);
+    }
+
+    // Preload voices (Chrome requires this trigger)
+    window.speechSynthesis.getVoices();
+    window.speechSynthesis.addEventListener('voiceschanged', () => {
+      window.speechSynthesis.getVoices(); // cache voices
+    });
+
+    // [E4] Chrome stops speechSynthesis when the tab goes to background.
+    // Cancel immediately so utter.onend fires and the UI doesn't stay stuck in "Berbicara..."
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        stopAutoProximityPolling();
+        window.speechSynthesis.cancel();
+        _pendingGuidedUi = null;
+        _deferGuidedUiUntilSpeechEnd = false;
+        setWaveformMode('idle');
+        setAvatarState('IDLE');
+        hideSpeech();
+        hideGuidedPanels();
+      } else {
+        startAutoProximityPolling();
+      }
+    });
+
+    // ── Speech Recognition (Mic button) ─────────────────────────────────────
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    // Adaptive silence timer — scales with how much the user has already spoken.
+    // Short utterance  (< 20 chars): 900 ms silence before stop
+    // Medium utterance (~60 chars):  1400 ms
+    // Long utterance   (>120 chars): 2200 ms
+    function _silenceDelayMs(spokenChars) {
+      const base = 900;
+      const extra = Math.min(1300, Math.floor(spokenChars * 11));
+      return base + extra;
+    }
+
+    function startRecognition() {
+      if (visitorFormPanel && visitorFormPanel.classList.contains("show")) {
+        showSpeech("Silakan isi form data tamu dengan mengetik.", 2200, true);
+        visitorNameInput?.focus();
+        return;
+      }
+      if (!SpeechRecognition) {
+        showSpeech("Browser Anda tidak mendukung pengenalan suara.");
+        return;
+      }
+      const recog = new SpeechRecognition();
+      recog.lang = "id-ID";
+      recog.interimResults = true;   // live transcript
+      recog.maxAlternatives = 1;
+      recog.continuous = false;
+      state.recognition = recog;
+      state.isRecording = true;
+      setListening(true);
+      setStatus("Mendengarkan...", true);
+      setAvatarState('LISTENING');
+
+      let _interimText = "";
+      let _finalText = "";
+      let _silenceTimer = null;
+      let _submitted = false;
+
+      const _clearSilence = () => { if (_silenceTimer) { clearTimeout(_silenceTimer); _silenceTimer = null; } };
+
+      const _submit = (text) => {
+        if (_submitted) return;
+        _submitted = true;
+        _clearSilence();
+        stopRecognition();
+        const t = (text || _interimText || "").trim();
+        if (!t) return;
+        showSpeech(t, 3000);
+        addChatMsg("user", t);
+        sendUserText(t);
+      };
+
+      const _armSilence = (spokenText) => {
+        _clearSilence();
+        _silenceTimer = setTimeout(() => _submit(spokenText), _silenceDelayMs(spokenText.length));
+      };
+
+      recog.onresult = (event) => {
+        let interim = "";
+        let finalChunk = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const r = event.results[i];
+          if (r.isFinal) {
+            finalChunk += r[0].transcript;
+          } else {
+            interim += r[0].transcript;
+          }
+        }
+        if (finalChunk) {
+          _finalText += finalChunk;
+          _interimText = _finalText;
+          _armSilence(_interimText);
+        } else if (interim) {
+          _interimText = _finalText + interim;
+          _armSilence(_interimText);
+        }
+      };
+
+      recog.onspeechend = () => {
+        // User stopped speaking — use remaining silence window then submit
+        if (!_submitted && _interimText) {
+          _armSilence(_interimText);
+        }
+      };
+
+      recog.onerror = (event) => {
+        _clearSilence();
+        if (event.error !== 'no-speech') {
+          setStatus("Gagal mendeteksi suara: " + event.error, false);
+        }
+        stopRecognition();
+      };
+
+      recog.onend = () => {
+        // If recognition ended with accumulated text but not yet submitted, submit now
+        if (!_submitted && _interimText.trim()) {
+          _submit(_interimText);
+        } else {
+          stopRecognition();
+        }
+      };
+
+      recog.start();
+    }
+
+    function stopRecognition() {
+      state.isRecording = false;
+      setListening(false);
+      // Only reset to IDLE here if no transcript triggered a THINKING transition already
+      if (_avatarState === 'LISTENING') setAvatarState('IDLE');
+      if (state.recognition) {
+        try { state.recognition.stop(); } catch (_) {}
+        state.recognition = null;
+      }
+      if (statusText.textContent === "Mendengarkan...") {
+        setStatus("Standby mode • Menunggu visitor", false);
+      }
+    }
+
+    function _isMicLocked() {
+      return _avatarState === 'THINKING' || _avatarState === 'SPEAKING';
+    }
+
+    function _refreshMicButton() {
+      if (!btnSpeak) return;
+      btnSpeak.disabled = _isMicLocked();
+    }
+
+    btnSpeak.addEventListener("click", () => {
+      if (_isMicLocked()) {
+        setStatus("Sedang memproses jawaban. Mohon tunggu sebentar...", true);
+        return;
+      }
+      if (state.isRecording) {
+        stopRecognition();
+      } else {
+        startRecognition();
+      }
+    });
+
+    async function submitQuickConfirmation(answerText) {
+      hideGuidedPanels();
+      addChatMsg("user", answerText);
+      await sendUserText(answerText);
+    }
+
+    async function submitVisitorForm() {
+      const name = (visitorNameInput?.value || "").trim();
+      const phoneRaw = (visitorPhoneInput?.value || "").trim();
+      const phone = phoneRaw.replace(/\s+/g, "");
+      const company = (visitorCompanyInput?.value || "").trim();
+      const purpose = (visitorPurposeInput?.value || "").trim();
+
+      if (!name) {
+        showSpeech("Nama tamu wajib diisi.", 2000, true);
+        visitorNameInput?.focus();
+        return;
+      }
+      if (!/\d{8,}/.test(phone)) {
+        showSpeech("Nomor telepon belum valid. Mohon isi minimal 8 digit.", 2600, true);
+        visitorPhoneInput?.focus();
+        return;
+      }
+      if (!purpose) {
+        showSpeech("Keperluan bertemu wajib diisi.", 2200, true);
+        visitorPurposeInput?.focus();
+        return;
+      }
+
+      const formatted = [
+        `Nama : ${name}`,
+        `Nomor Telepon : ${phone}`,
+        `Perusahaan : ${company || "-"}`,
+        `Keperluan : ${purpose}`,
+      ].join("\n");
+
+      if (visitorFormSubmitBtn) visitorFormSubmitBtn.disabled = true;
+      if (visitorFormClearBtn) visitorFormClearBtn.disabled = true;
+      if (visitorFormSuccess) visitorFormSuccess.classList.add("show");
+      await new Promise((resolve) => setTimeout(resolve, 950));
+      hideGuidedPanels();
+      resetVisitorFormFields();
+      if (visitorFormSubmitBtn) visitorFormSubmitBtn.disabled = false;
+      if (visitorFormClearBtn) visitorFormClearBtn.disabled = false;
+      addChatMsg("user", `Form tamu dikirim (${name})`);
+      await sendUserText(formatted);
+    }
+
+    if (confirmYesBtn) {
+      confirmYesBtn.addEventListener("click", () => {
+        submitQuickConfirmation("Ya").catch((err) => {
+          showSpeech("Gagal mengirim konfirmasi. Silakan coba lagi.", 2400, true);
+          console.error(err);
+        });
+      });
+    }
+
+    if (confirmNoBtn) {
+      confirmNoBtn.addEventListener("click", () => {
+        submitQuickConfirmation("Tidak").catch((err) => {
+          showSpeech("Gagal mengirim konfirmasi. Silakan coba lagi.", 2400, true);
+          console.error(err);
+        });
+      });
+    }
+
+    if (visitorFormClearBtn) {
+      visitorFormClearBtn.addEventListener("click", () => {
+        resetVisitorFormFields();
+        visitorNameInput?.focus();
+      });
+    }
+
+    if (visitorFormSubmitBtn) {
+      visitorFormSubmitBtn.addEventListener("click", () => {
+        submitVisitorForm().catch((err) => {
+          showSpeech("Gagal mengirim data tamu. Silakan coba lagi.", 2600, true);
+          console.error(err);
+        });
+      });
+    }
+
+    [visitorNameInput, visitorPhoneInput, visitorCompanyInput].forEach((inputEl) => {
+      if (!inputEl) return;
+      inputEl.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          submitVisitorForm().catch((err) => {
+            showSpeech("Gagal mengirim data tamu. Silakan coba lagi.", 2600, true);
+            console.error(err);
+          });
+        }
+      });
+    });
+
+    // ── Chat panel ──────────────────────────────────────────────────────────
+    function addChatMsg(role, text) {
+      // Remove any existing typing placeholder
+      const placeholder = chatMessages.querySelector(".chat-typing");
+      if (placeholder) placeholder.remove();
+
+      const el = document.createElement("div");
+      el.className = "chat-msg " + role;
+      el.textContent = text;
+      chatMessages.appendChild(el);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+
+    function showChatTyping() {
+      const existing = chatMessages.querySelector(".chat-typing");
+      if (existing) return;
+      const el = document.createElement("div");
+      el.className = "chat-msg bot chat-typing";
+      el.innerHTML = '<div class="typing-dots"><span></span><span></span><span></span></div>';
+      chatMessages.appendChild(el);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+
+    const _chatToggleBtn = $("chatToggle");
+    if (_chatToggleBtn) _chatToggleBtn.addEventListener("click", () => chatOverlay.classList.add("open"));
+    $("chatClose").addEventListener("click", () => chatOverlay.classList.remove("open"));
+    chatOverlay.addEventListener("click", (e) => {
+      if (e.target === chatOverlay) chatOverlay.classList.remove("open");
+    });
+
+    $("chatSend").addEventListener("click", async () => {
+      const text = chatInput.value.trim();
+      if (!text) return;
+      chatInput.value = "";
+      addChatMsg("user", text);
+      showChatTyping();
+      await sendUserText(text);
+    });
+
+    chatInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        $("chatSend").click();
+      }
+    });
+
+    // ── Admin Panel ─────────────────────────────────────────────────────────
+    const adminOverlay = $("adminOverlay");
+    function adminShowMsg(text, isErr = false) {
+      const el = $("adminMsg");
+      if (!el) {
+        if (typeof toast === "function") toast(text, isErr);
+        return;
+      }
+      el.textContent = text;
+      el.className = "admin-msg " + (isErr ? "err" : "ok");
+      clearTimeout(adminShowMsg._t);
+      adminShowMsg._t = setTimeout(() => { el.className = "admin-msg"; }, 4000);
+    }
+
+    $("adminToggle").addEventListener("click", () => {
+      window.location.href = "/admin";
+    });
+    $("adminClose").addEventListener("click", () => {
+      adminOverlay.classList.remove("open");
+    });
+    adminOverlay.addEventListener("click", (e) => {
+      if (e.target === adminOverlay) {
+        adminOverlay.classList.remove("open");
+      }
+    });
+
+    // ── Admin Tabs ──────────────────────────────────────────────────────────
+    window.adminTabSwitch = function(tab) {
+      $("tabDocsPanel").classList.toggle("active", tab === "docs");
+      $("tabFacesPanel").classList.toggle("active", tab === "faces");
+      $("tabDocsBtn").classList.toggle("active", tab === "docs");
+      $("tabFacesBtn").classList.toggle("active", tab === "faces");
+      if (tab === "docs") docsLoadList();
+      if (tab === "faces") facesLoadList();
+    };
+
+    // ── Document management ─────────────────────────────────────────────────
+
+    async function docsLoadList() {
+      try {
+        const docs = await api("/admin/documents");
+        const list = $("docList");
+        $("docCount").textContent = docs.length ? `${docs.length} dokumen` : "Belum ada dokumen";
+        if (!docs.length) {
+          list.innerHTML = '<div style="color:#475569;font-size:13px;text-align:center;padding:20px;">Belum ada dokumen. Upload file untuk memulai.</div>';
+          return;
+        }
+        list.innerHTML = "";
+        docs.forEach(d => {
+          const item = document.createElement("div");
+          item.className = "doc-item";
+          item.innerHTML = `
+            <div class="doc-item-info">
+              <div class="doc-item-name" title="${d.source}">📄 ${d.name}</div>
+              <div class="doc-item-meta">${d.total_chunks} chunk • ${d.mime_type} • ${d.created_at ? new Date(d.created_at).toLocaleDateString("id-ID") : ""}</div>
+            </div>
+            <button class="btn-danger" onclick="docsDelete('${d.doc_id}','${d.name}')">🗑️</button>
+          `;
+          list.appendChild(item);
+        });
+      } catch (err) {
+        adminShowMsg("Gagal memuat dokumen: " + err.message, true);
+      }
+    }
+
+    window.docsDelete = async function(docId, name) {
+      if (!confirm(`Hapus dokumen "${name}" dan semua chunk-nya?`)) return;
+      try {
+        await api(`/admin/documents/${encodeURIComponent(docId)}`, "DELETE");
+        adminShowMsg(`Dokumen "${name}" dihapus.`);
+        docsLoadList();
+      } catch (err) {
+        adminShowMsg("Gagal menghapus: " + err.message, true);
+      }
+    };
+
+    // ── File upload (click + drag-and-drop) ────────────────────────────────
+
+    async function docsUploadFile(file) {
+      if (!file) return;
+      const prog = $("docProgressText");
+      prog.textContent = `⏳ Mengupload & memproses "${file.name}"...`;
+      prog.style.display = "block";
+      $("docUploadText").style.opacity = "0.4";
+      try {
+        const formData = new FormData();
+        formData.append("file", file);
+        const resp = await fetch("/admin/documents", { method: "POST", body: formData });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.detail || "Upload gagal");
+        adminShowMsg(`✅ "${data.name}" diupload — ${data.total_chunks} chunks diindeks.`);
+        docsLoadList();
+      } catch (err) {
+        adminShowMsg("Upload gagal: " + err.message, true);
+      } finally {
+        prog.style.display = "none";
+        $("docUploadText").style.opacity = "";
+        $("docFileInput").value = "";
+      }
+    }
+
+    $("docFileInput").addEventListener("change", e => {
+      if (e.target.files[0]) docsUploadFile(e.target.files[0]);
+    });
+
+    const dropZone = $("docDropZone");
+    dropZone.addEventListener("dragover", e => { e.preventDefault(); dropZone.classList.add("drag"); });
+    dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag"));
+    dropZone.addEventListener("drop", e => {
+      e.preventDefault();
+      dropZone.classList.remove("drag");
+      const file = e.dataTransfer.files[0];
+      if (file) docsUploadFile(file);
+    });
+
+    async function facesLoadList() {
+      try {
+        const profiles = await api("/admin/faces");
+        const list = $("faceList");
+        $("faceCount").textContent = profiles.length ? `${profiles.length} profil wajah` : "Belum ada profil wajah";
+        if (!profiles.length) {
+          list.innerHTML = '<div style="color:#475569;font-size:13px;text-align:center;padding:20px;">Belum ada user terdaftar. Tambahkan foto wajah untuk mulai mengenali user.</div>';
+          return;
+        }
+        list.innerHTML = "";
+        profiles.forEach(p => {
+          const item = document.createElement("div");
+          item.className = "doc-item";
+          item.innerHTML = `
+            <div class="doc-item-info">
+              <div class="doc-item-name">👤 ${p.display_name}</div>
+              <div class="doc-item-meta">${p.sample_count} sample • ${p.is_active ? "active" : "inactive"} • ${p.created_at ? new Date(p.created_at).toLocaleDateString("id-ID") : ""}</div>
+            </div>
+            <button class="btn-danger" onclick="facesDelete('${p.profile_id}','${(p.display_name || "").replace(/'/g, "\\'")}')">🗑️</button>
+          `;
+          list.appendChild(item);
+        });
+      } catch (err) {
+        adminShowMsg("Gagal memuat face registry: " + err.message, true);
+      }
+    }
+
+    window.facesDelete = async function(profileId, displayName) {
+      if (!confirm(`Hapus profil wajah "${displayName}"?`)) return;
+      try {
+        await api(`/admin/faces/${encodeURIComponent(profileId)}`, "DELETE");
+        adminShowMsg(`Profil "${displayName}" dihapus.`);
+        facesLoadList();
+      } catch (err) {
+        adminShowMsg("Gagal menghapus profil wajah: " + err.message, true);
+      }
+    };
+
+    $("faceRegisterBtn").addEventListener("click", async () => {
+      const displayName = $("faceDisplayName").value.trim();
+      const fileInput = $("faceFiles");
+      const files = Array.from(fileInput.files || []);
+      const prog = $("faceUploadProgress");
+
+      if (!displayName) {
+        adminShowMsg("Nama user wajib diisi.", true);
+        return;
+      }
+      if (files.length < 1 || files.length > 3) {
+        adminShowMsg("Pilih 1 sampai 3 foto wajah.", true);
+        return;
+      }
+
+      prog.style.display = "block";
+      prog.textContent = "⏳ Memproses registrasi wajah...";
+      try {
+        const formData = new FormData();
+        formData.append("display_name", displayName);
+        files.forEach(file => formData.append("files", file));
+
+        const resp = await fetch("/admin/faces", { method: "POST", body: formData });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.detail || "Registrasi wajah gagal");
+
+        adminShowMsg(`✅ ${data.profile.display_name} terdaftar (${data.stored_samples} sample).`);
+        $("faceDisplayName").value = "";
+        $("faceFiles").value = "";
+        facesLoadList();
+      } catch (err) {
+        adminShowMsg("Registrasi wajah gagal: " + err.message, true);
+      } finally {
+        prog.style.display = "none";
+      }
+    });
+
+    // ── Init ────────────────────────────────────────────────────────────────
+    setStatus("Standby mode • Menunggu visitor", false);
+    setFaceIndicator("searching");
+    _refreshMicButton();
+
+    // Chrome diluncurkan dengan --autoplay-policy=no-user-gesture-required
+    // Audio tersedia langsung tanpa perlu interaksi user.
+    try {
+      const primer = new SpeechSynthesisUtterance('\u00a0');
+      primer.volume = 0;
+      window.speechSynthesis.speak(primer);
+      setTimeout(() => window.speechSynthesis.cancel(), 300);
+    } catch (_) {}
+    setAutoDetectIndicator(true);
+    startAutoProximityPolling();
+  </script>
+</body>
+</html>

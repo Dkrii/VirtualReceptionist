@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "virtual-receptionist"
+version = "0.1.0"
+description = "Local-first Virtual Receptionist backend with explicit state machine"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "asyncpg>=0.30.0,<1.0.0",
+    "duckduckgo-search>=6.0.0,<8.0.0",
+    "fastapi>=0.115.0,<1.0.0",
+    "httpx>=0.27.0,<1.0.0",
+    "numpy>=1.26.0,<3.0.0",
+    "opencv-contrib-python>=4.10.0,<5.0.0",
+    "pillow-heif>=0.18.0",
+    "pypdf>=4.2.0,<6.0.0",
+    "python-docx>=1.1.0,<2.0.0",
+    "rank-bm25>=0.2.2,<1.0.0",
+    "pydantic-settings>=2.4.0,<3.0.0",
+    "python-multipart>=0.0.9,<1.0.0",
+    "uvicorn[standard]>=0.30.0,<1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2.0,<9.0.0",
+]
+face-embeddings = [
+    "insightface>=0.7.3,<1.0.0",
+    "onnxruntime>=1.18.0,<2.0.0",
+]
+stt = [
+    "faster-whisper>=1.0.3,<2.0.0",
+]
+tts = [
+    "coqui-tts[codec]>=0.27.0,<1.0.0",
+]
+
+[tool.uv]
+dev-dependencies = [
+    "pytest>=8.2.0,<9.0.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*"]

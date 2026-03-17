@@ -1,0 +1,437 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+try:
+    from rank_bm25 import BM25Plus as _BM25Plus
+
+    _HAS_BM25 = True
+except ImportError:
+    _BM25Plus = None  # type: ignore
+    _HAS_BM25 = False
+
+
+@dataclass
+class QueryScopeAssessment:
+    in_scope: bool
+    intent: str | None
+    confidence: float
+    intent_supported: bool
+
+
+_SYNONYM_GROUPS: tuple[frozenset[str], ...] = (
+    frozenset({"jam", "pukul", "waktu", "kapan", "saat"}),
+    frozenset({"alamat", "lokasi", "dimana", "di", "mana", "tempat", "letak"}),
+    frozenset({"telepon", "phone", "telp", "nomor", "hubungi", "kontak", "contact"}),
+    frozenset({"produk", "barang", "dibuat", "memproduksi", "manufacture", "hasilkan"}),
+    frozenset({"perusahaan", "company", "kantor", "pt", "abi", "akebono"}),
+    frozenset({"syarat", "perlu", "wajib", "harus", "bawa", "dokumen", "identitas", "ktp"}),
+    frozenset({"safety", "keselamatan", "aman", "apd", "helm", "prosedur", "k3"}),
+    frozenset({"kunjungan", "visit", "tamu", "check", "in", "masuk"}),
+    frozenset({"buka", "tutup", "operasional", "beroperasi", "jam", "kerja", "office", "hour"}),
+)
+
+_SYNONYM_LOOKUP: dict[str, frozenset[str]] = {}
+for _group in _SYNONYM_GROUPS:
+    for _token in _group:
+        _SYNONYM_LOOKUP[_token] = _group
+
+
+
+_INTENT_GROUP_TERMS: dict[str, frozenset[str]] = {
+    # Recommended company intent groups (router-friendly labels)
+    "facility_location": frozenset({
+        "toilet", "wc", "kamar", "kecil", "parkir", "parking", "mushola", "musala",
+        "kantin", "wifi", "fasilitas", "lobi", "lobby", "resepsionis", "security", "satpam",
+    }),
+    "employee_search": frozenset({"pegawai", "karyawan", "staff", "staf", "orang", "pak", "bu", "bapak", "ibu"}),
+    "department_location": frozenset({
+        "departemen", "department", "divisi", "bagian", "unit", "hr", "hrd", "keuangan", "finance",
+        "it", "hse", "qc", "qa", "produksi", "logistik", "purchasing", "marketing", "engineering",
+    }),
+    "meeting_room": frozenset({"meeting", "rapat", "conference", "konferensi"}),
+    "operational_hours": frozenset({"jam", "pukul", "buka", "tutup", "operasional", "waktu", "kapan"}),
+    # Legacy/extended groups (kept for broader coverage)
+    "location": frozenset({"dimana", "di", "mana", "lokasi", "alamat", "kawasan", "berada", "letak", "where"}),
+    "facility": frozenset({"toilet", "wc", "kamar", "kecil", "parkir", "parking", "mushola", "kantin", "wifi", "fasilitas"}),
+    "hours": frozenset({"jam", "pukul", "buka", "tutup", "operasional", "waktu", "kapan"}),
+    "profile": frozenset({"profil", "tentang", "sejarah", "history", "berdiri", "didirikan", "perusahaan", "company"}),
+    "visit": frozenset({"kunjungan", "visit", "check", "in", "registrasi", "masuk", "tamu", "dokumen", "syarat", "janji", "appointment", "resepsionis"}),
+    "contact": frozenset({"kontak", "contact", "telepon", "nomor", "hubungi", "phone", "call"}),
+    "safety": frozenset({"safety", "keselamatan", "k3", "apd", "helm", "prosedur"}),
+    "products": frozenset({"produk", "product", "rem", "brake", "manufaktur", "otomotif"}),
+}
+
+_ENTITY_TERMS: frozenset[str] = frozenset(
+    {
+        "toilet", "wc", "mushola", "musala", "kantin", "parkir", "wifi", "lobi", "lobby",
+        "resepsionis", "security", "satpam", "meeting", "rapat", "conference",
+        "departemen", "department", "divisi", "bagian", "unit", "hr", "hrd", "keuangan",
+        "finance", "it", "hse", "qc", "qa", "produksi", "logistik", "purchasing", "marketing",
+        "engineering", "lift", "tamu", "visitor",
+    }
+)
+
+_GREETING_TERMS: frozenset[str] = frozenset(
+    {"halo", "hallo", "hai", "hi", "hello", "pagi", "siang", "sore", "malam"}
+)
+
+_OUT_OF_SCOPE_TERMS: frozenset[str] = frozenset(
+    {
+        "politik",
+        "agama",
+        "ramalan",
+        "zodiak",
+        "horoskop",
+        "judi",
+        "parlay",
+    }
+)
+
+_COMMON_SUFFIXES: tuple[str, ...] = (
+    "nya",
+    "lah",
+    "kah",
+    "pun",
+    "ku",
+    "mu",
+    "an",
+    "kan",
+    "i",
+)
+
+
+class KnowledgeBaseService:
+    def __init__(
+        self,
+        company_name: str,
+        bm25_min_score: float = 1.8,
+    ) -> None:
+        self.company_name = company_name
+        self.bm25_min_score = max(0.0, bm25_min_score)
+
+        # (chunk_id, doc_id, doc_name, content, chunk_index)
+        self._doc_chunks: list[tuple[int, int, str, str, int]] = []
+        self._chunk_lookup: dict[tuple[int, int], tuple[str, str]] = {}
+        self._bm25_index = None
+
+        self._info_triggers = {
+            "jam",
+            "operasional",
+            "buka",
+            "tutup",
+            "alamat",
+            "lokasi",
+            "dimana",
+            "parkir",
+            "dokumen",
+            "syarat",
+            "janji",
+            "appointment",
+            "kunjungan",
+            "visit",
+            "registrasi",
+            "resepsionis",
+            "prosedur",
+            "safety",
+            "keselamatan",
+            "apd",
+            "k3",
+            "company",
+            "perusahaan",
+            "profil",
+            "sejarah",
+            "history",
+            "berdiri",
+            "produk",
+            "product",
+            "rem",
+            "brake",
+            "manufaktur",
+            "otomotif",
+            "pelanggan",
+            "customer",
+            "kontak",
+            "contact",
+            "telepon",
+            "phone",
+            "fasilitas",
+            "toilet",
+            "musala",
+            "wifi",
+            "parkir",
+            "karir",
+            "career",
+            "lowongan",
+            "direksi",
+            "komisaris",
+        }
+
+        self._domain_terms = frozenset(
+            set(self._info_triggers).union(_GREETING_TERMS).union(
+                {
+                    "meeting",
+                    "ruang",
+                    "hr",
+                    "departemen",
+                    "department",
+                    "keamanan",
+                    "security",
+                    "toilet",
+                    "wc",
+                    "restroom",
+                    "kamar",
+                    "kecil",
+                    "visitor",
+                    "tamu",
+                }
+            )
+        )
+
+    async def health_check(self) -> tuple[bool, str]:
+        bm25_info = (
+            " (BM25+ ready)"
+            if self._bm25_index is not None
+            else (" (BM25+ unavailable)" if not _HAS_BM25 else "")
+        )
+        if not self._doc_chunks:
+            return False, f"knowledge base empty (0 doc chunks{bm25_info})"
+        return True, f"knowledge base loaded ({len(self._doc_chunks)} doc chunks{bm25_info})"
+
+    def build_context(
+        self,
+        user_text: str,
+        max_items: int = 3,
+        min_confidence: float | None = None,
+        include_chunks: bool = True,
+    ) -> str | None:
+        if not include_chunks:
+            return None
+        chunk_ctx = self._chunks_as_context(user_text, min_confidence=min_confidence)
+        if not chunk_ctx:
+            return None
+        return "[Dari dokumen]\n" + chunk_ctx
+
+    def is_info_query(self, user_text: str) -> bool:
+        lowered = user_text.lower()
+        tokens = set(self._tokenize(user_text))
+        if "?" in lowered:
+            return True
+        if any(trigger in tokens for trigger in self._info_triggers):
+            return True
+        if any(trigger in lowered for trigger in self._info_triggers):
+            return True
+        return False
+
+    def unknown_info_response(self) -> str:
+        return (
+            "Maaf, informasi tersebut belum tersedia di sistem saya. "
+            "Silakan menghubungi resepsionis atau petugas perusahaan untuk bantuan lebih lanjut."
+        )
+
+    def out_of_scope_response(self) -> str:
+        return (
+            "Maaf, saya hanya dapat membantu informasi yang berkaitan dengan "
+            "perusahaan dan kunjungan di area ini."
+        )
+
+    def detect_intent(self, user_text: str) -> tuple[str | None, float]:
+        tokens = set(self._tokenize(user_text))
+        if not tokens:
+            return None, 0.0
+
+        best_intent: str | None = None
+        best_hits = 0
+        for intent_name, hints in _INTENT_GROUP_TERMS.items():
+            hits = len(tokens.intersection(hints))
+            if hits > best_hits:
+                best_hits = hits
+                best_intent = intent_name
+
+        if best_intent is None:
+            return None, 0.0
+
+        confidence = min(0.95, 0.55 + (0.15 * best_hits))
+        return best_intent, round(confidence, 2)
+
+    def extract_entities(self, user_text: str) -> list[str]:
+        tokens = self._tokenize(user_text)
+        if not tokens:
+            return []
+        entities: list[str] = []
+        seen: set[str] = set()
+        for token in tokens:
+            if token in _ENTITY_TERMS and token not in seen:
+                seen.add(token)
+                entities.append(token)
+        return entities
+
+    def extract_primary_entity(self, user_text: str) -> str | None:
+        entities = self.extract_entities(user_text)
+        return entities[0] if entities else None
+
+    def has_entity_hint(self, user_text: str) -> bool:
+        return bool(self.extract_entities(user_text))
+
+    def assess_scope(self, user_text: str, min_confidence: float = 0.7) -> QueryScopeAssessment:
+        lowered = user_text.lower()
+        tokens = set(self._tokenize(user_text))
+        intent, confidence = self.detect_intent(user_text)
+
+        domain_hits = tokens.intersection(self._domain_terms)
+        has_company_name = self.company_name.lower() in lowered
+        has_greeting = bool(tokens.intersection(_GREETING_TERMS))
+        has_out_of_scope = bool(tokens.intersection(_OUT_OF_SCOPE_TERMS))
+
+        in_scope = bool(domain_hits) or has_company_name or has_greeting or (intent is not None)
+        if has_out_of_scope and not (bool(domain_hits) or has_company_name):
+            in_scope = False
+        if intent is not None and confidence < min_confidence and not has_company_name and not domain_hits:
+            in_scope = False
+
+        return QueryScopeAssessment(
+            in_scope=in_scope,
+            intent=intent,
+            confidence=confidence,
+            intent_supported=bool(intent),
+        )
+
+    @staticmethod
+    def _score_confidence(score: float, threshold: float) -> float:
+        """Normalize a raw match score into 0..1 confidence.
+
+        Uses a simple ratio so that confidence ~= 0.5 when score == threshold
+        and approaches 1.0 around 2x threshold.
+        """
+        safe_threshold = max(1e-6, float(threshold))
+        confidence = score / (safe_threshold * 2.0)
+        return max(0.0, min(1.0, confidence))
+
+    # Document chunk BM25
+    def load_chunks(self, chunks: list[tuple[int, int, str, str, int]]) -> None:
+        self._doc_chunks = chunks
+        self._chunk_lookup = {}
+        for chunk_id, doc_id, doc_name, content, chunk_index in chunks:
+            self._chunk_lookup[(doc_id, chunk_index)] = (doc_name, content)
+        self._rebuild_bm25()
+
+    def search_chunks(self, query: str, top_k: int = 3) -> list[tuple[int, str, str, float]]:
+        results = self._search_chunks_with_meta(query, top_k=top_k)
+        return [(chunk_id, doc_name, content, score) for chunk_id, _, doc_name, content, _, score in results]
+
+    def _search_chunks_with_meta(
+        self,
+        query: str,
+        top_k: int = 3,
+    ) -> list[tuple[int, int, str, str, int, float]]:
+        if self._bm25_index is None or not self._doc_chunks:
+            return []
+        raw_tokens = self._tokenize(query)
+        query_tokens = self._expand_query_tokens(raw_tokens)
+        if not query_tokens:
+            return []
+
+        scores = self._bm25_index.get_scores(query_tokens)
+        threshold = self.bm25_min_score
+        if len(raw_tokens) <= 4:
+            threshold = max(0.9, threshold * 0.65)
+
+        indexed: list[tuple[int, float]] = []
+        query_set = set(raw_tokens)
+        query_phrase = query.strip().lower()
+        if len(query_phrase.split()) < 2:
+            query_phrase = ""
+        for i, base_score in enumerate(scores):
+            score = float(base_score)
+            content = self._doc_chunks[i][3]
+            chunk_tokens = set(self._tokenize(content))
+            overlap = len(query_set.intersection(chunk_tokens))
+            phrase_boost = 1.1 if query_phrase and query_phrase in content.lower() else 0.0
+            combined = score + (0.35 * overlap) + phrase_boost
+            if score > threshold or overlap >= 2:
+                indexed.append((i, combined))
+        indexed.sort(key=lambda x: x[1], reverse=True)
+
+        result: list[tuple[int, int, str, str, int, float]] = []
+        for i, score in indexed[:top_k]:
+            chunk_id, doc_id, doc_name, content, chunk_index = self._doc_chunks[i]
+            result.append((chunk_id, doc_id, doc_name, content, chunk_index, score))
+        return result
+
+    def _rebuild_bm25(self) -> None:
+        if not self._doc_chunks or not _HAS_BM25:
+            self._bm25_index = None
+            return
+        corpus = [self._tokenize(c[3]) for c in self._doc_chunks]
+        self._bm25_index = _BM25Plus(corpus)
+
+    def _chunks_as_context(self, user_text: str, min_confidence: float | None = None) -> str | None:
+        results = self._search_chunks_with_meta(user_text, top_k=3)
+        if min_confidence is not None and results:
+            filtered: list[tuple[int, int, str, str, int, float]] = []
+            for item in results:
+                confidence = self._score_confidence(float(item[5]), float(self.bm25_min_score))
+                if confidence >= min_confidence:
+                    filtered.append(item)
+            results = filtered
+        if not results:
+            return None
+        window = 1
+        max_chunks = 5
+        selected: list[tuple[str, int, str, str]] = []
+        seen: set[tuple[str, int]] = set()
+
+        for _, doc_id, _, _, chunk_index, _ in results:
+            for offset in range(-window, window + 1):
+                key = (doc_id, chunk_index + offset)
+                if key in seen:
+                    continue
+                hit = self._chunk_lookup.get(key)
+                if not hit:
+                    continue
+                hit_doc_name, hit_content = hit
+                selected.append((doc_id, chunk_index + offset, hit_doc_name, hit_content))
+                seen.add(key)
+                if len(selected) >= max_chunks:
+                    break
+            if len(selected) >= max_chunks:
+                break
+
+        lines = []
+        for _, chunk_index, doc_name, content in selected:
+            lines.append(f"[Dokumen: {doc_name} | Bagian {chunk_index + 1}] {content}")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _tokenize(text: str) -> list[str]:
+        return re.findall(r"[a-zA-Z0-9]+", text.lower())
+
+    @staticmethod
+    def _stem_token(token: str) -> str:
+        for suffix in _COMMON_SUFFIXES:
+            if token.endswith(suffix) and len(token) > len(suffix) + 2:
+                return token[: -len(suffix)]
+        return token
+
+    def _expand_query_tokens(self, tokens: list[str]) -> list[str]:
+        if not tokens:
+            return []
+        expanded: list[str] = []
+        seen: set[str] = set()
+
+        def _append(token: str) -> None:
+            if not token or token in seen:
+                return
+            seen.add(token)
+            expanded.append(token)
+
+        for token in tokens:
+            _append(token)
+            stemmed = self._stem_token(token)
+            _append(stemmed)
+            group = _SYNONYM_LOOKUP.get(token)
+            if group:
+                for synonym in group:
+                    _append(synonym)
+        return expanded

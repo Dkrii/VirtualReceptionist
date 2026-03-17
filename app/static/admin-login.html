@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Login - Admin Virtual Receptionist</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css">
+  <style>
+    body { font-family: "Inter", "Segoe UI", sans-serif; background: #f0f4f8; }
+    .login-wrapper {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 400px;
+      padding: 24px;
+    }
+    .brand-logo {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin-bottom: 24px;
+    }
+    .brand-logo .icon {
+      width: 40px; height: 40px;
+      background: #0d9488;
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .brand-logo .icon svg { color: white; }
+    .brand-logo .name { font-size: 20px; font-weight: 700; color: #0f172a; }
+    .error-box { display: none; }
+    .checking-overlay {
+      position: fixed; inset: 0;
+      background: rgba(240,244,248,0.9);
+      display: flex; align-items: center; justify-content: center;
+      flex-direction: column; gap: 12px; z-index: 999;
+    }
+    .checking-overlay.hidden { display: none; }
+    .spinner {
+      width: 32px; height: 32px;
+      border: 3px solid #cbd5e1;
+      border-top-color: #0d9488;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <!-- Auto-login check overlay -->
+  <div class="checking-overlay" id="checkOverlay">
+    <div class="spinner"></div>
+    <span style="color:#64748b;font-size:14px">Memeriksa sesi...</span>
+  </div>
+
+  <div class="login-wrapper">
+    <div class="login-card">
+      <div class="brand-logo">
+        <div class="icon">
+          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+            <circle cx="12" cy="7" r="4"/>
+          </svg>
+        </div>
+        <div class="name">Admin Panel</div>
+      </div>
+
+      <div class="card">
+        <div class="card-body">
+          <h3 class="card-title text-center mb-4">Masuk ke Admin Panel</h3>
+          <p class="text-muted text-center mb-4" style="font-size:13px">
+            Virtual Receptionist — PT AKEBONO BRAKE ASTRA INDONESIA
+          </p>
+
+          <div class="alert alert-danger error-box" id="errBox" role="alert"></div>
+
+          <form id="loginForm">
+            <div class="mb-3">
+              <label class="form-label fw-semibold">Admin API Key</label>
+              <div class="input-group">
+                <input type="password" class="form-control" id="keyInput"
+                       placeholder="Masukkan admin key..." autocomplete="current-password">
+                <button type="button" class="btn btn-outline-secondary" id="toggleKey" tabindex="-1">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
+                       fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+                  </svg>
+                </button>
+              </div>
+              <div class="form-text">
+                Jika sistem berjalan tanpa API key (dev mode), biarkan kosong lalu klik Masuk.
+              </div>
+            </div>
+
+            <div class="d-grid mt-4">
+              <button type="submit" class="btn btn-primary" id="loginBtn" style="background:#0d9488;border-color:#0d9488">
+                <span id="btnLabel">Masuk</span>
+                <span id="btnSpinner" class="spinner-border spinner-border-sm ms-2 d-none"></span>
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="text-center mt-3">
+        <a href="/" class="text-muted" style="font-size:13px">← Kembali ke Kiosk UI</a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const TOKEN_KEY = 'vr_admin_token';
+    const KEY_KEY   = 'vr_admin_key';
+
+    const $ = id => document.getElementById(id);
+
+    // ── Auto-login check ────────────────────────────────────────────────────
+    async function checkExistingToken() {
+      const token = localStorage.getItem(TOKEN_KEY);
+      if (!token) { hideOverlay(); return; }
+      try {
+        const r = await fetch('/admin/auth/verify', {
+          headers: { 'Authorization': 'Bearer ' + token }
+        });
+        if (r.ok) {
+          window.location.replace('/admin');
+        } else {
+          localStorage.removeItem(TOKEN_KEY);
+          hideOverlay();
+        }
+      } catch (_) {
+        hideOverlay();
+      }
+    }
+
+    function hideOverlay() {
+      $('checkOverlay').classList.add('hidden');
+      $('keyInput').value = localStorage.getItem(KEY_KEY) || '';
+    }
+
+    // ── Login form ──────────────────────────────────────────────────────────
+    function setLoading(on) {
+      $('loginBtn').disabled = on;
+      $('btnLabel').textContent = on ? 'Memverifikasi...' : 'Masuk';
+      $('btnSpinner').classList.toggle('d-none', !on);
+    }
+
+    function showError(msg) {
+      const box = $('errBox');
+      box.textContent = msg;
+      box.style.display = 'block';
+    }
+
+    $('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      $('errBox').style.display = 'none';
+      const adminKey = $('keyInput').value.trim();
+      setLoading(true);
+      try {
+        const r = await fetch('/admin/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ admin_key: adminKey })
+        });
+        if (!r.ok) {
+          const json = await r.json().catch(() => ({}));
+          throw new Error(json.detail || `Error ${r.status}`);
+        }
+        const data = await r.json();
+        localStorage.setItem(TOKEN_KEY, data.token);
+        localStorage.setItem(KEY_KEY, adminKey);
+        window.location.replace('/admin');
+      } catch (err) {
+        showError('Login gagal: ' + err.message);
+        setLoading(false);
+      }
+    });
+
+    $('toggleKey').addEventListener('click', () => {
+      const inp = $('keyInput');
+      inp.type = inp.type === 'password' ? 'text' : 'password';
+    });
+
+    // Run auto-login check on page load
+    checkExistingToken();
+  </script>
+</body>
+</html>

@@ -1,0 +1,69 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: vr_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: virtual_receptionist2
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d virtual_receptionist2"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - vr_network
+
+  ollama:
+    image: ollama/ollama
+    container_name: vr_ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    networks:
+      - vr_network
+
+  fastapi:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/fastapi/Dockerfile
+    container_name: vr_fastapi
+    restart: unless-stopped
+    env_file:
+      - ../../.env.docker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../../data:/app/data
+      - ../../assets:/app/assets
+      - ../../app/static:/app/app/static
+    networks:
+      - vr_network
+
+volumes:
+  postgres_data:
+  ollama_data:
+
+networks:
+  vr_network:
+    driver: bridge
