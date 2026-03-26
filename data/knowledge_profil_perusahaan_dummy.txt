@@ -1,0 +1,98 @@
+FAQ Profil Perusahaan (DUMMY UNTUK UJI SISTEM) - PT Akebono Brake Astra Indonesia
+
+Catatan:
+Dokumen ini bersifat dummy untuk pengujian Virtual Receptionist.
+Jawaban dapat disesuaikan oleh admin sesuai data resmi perusahaan.
+
+Tanya: Perusahaan ini bergerak di bidang apa?
+Jawab: PT Akebono Brake Astra Indonesia bergerak di bidang manufaktur komponen sistem pengereman otomotif.
+
+Tanya: Produk utama perusahaan apa saja?
+Jawab: Produk utama meliputi brake pad, brake shoe, komponen rem tromol, dan komponen rem cakram untuk kebutuhan OEM dan aftermarket.
+
+Tanya: Siapa pelanggan utama perusahaan?
+Jawab: Pelanggan utama adalah perusahaan otomotif dan jaringan distribusi suku cadang resmi.
+
+Tanya: Apakah produk perusahaan sudah tersertifikasi?
+Jawab: Ya, produk diproduksi dengan standar mutu internal dan sertifikasi industri yang berlaku sesuai kebutuhan pelanggan.
+
+Tanya: Perusahaan berdiri sejak kapan?
+Jawab: Data tahun berdiri dapat dikonfirmasi ke tim HR atau Corporate Affairs. Untuk pengujian ini, perusahaan diasumsikan telah beroperasi selama puluhan tahun di Indonesia.
+
+Tanya: Visi perusahaan apa?
+Jawab: Visi perusahaan adalah menjadi mitra terpercaya dalam solusi sistem pengereman berkualitas tinggi untuk industri otomotif.
+
+Tanya: Misi perusahaan apa?
+Jawab: Misi perusahaan adalah menjaga kualitas produk, ketepatan pengiriman, inovasi berkelanjutan, dan keselamatan kerja di seluruh proses operasional.
+
+Tanya: Nilai budaya kerja perusahaan apa?
+Jawab: Nilai budaya kerja meliputi integritas, disiplin, kolaborasi, perbaikan berkelanjutan, dan orientasi pada pelanggan.
+
+Tanya: Apakah perusahaan menerima kunjungan pabrik?
+Jawab: Kunjungan pabrik dapat dilakukan dengan persetujuan internal, jadwal resmi, serta kepatuhan pada prosedur keselamatan.
+
+Tanya: Bagaimana alur kunjungan tamu?
+Jawab: Tamu melakukan registrasi di resepsionis, verifikasi identitas, konfirmasi host, lalu menunggu arahan sebelum masuk area terkait.
+
+Tanya: Dokumen apa yang wajib dibawa tamu?
+Jawab: Tamu wajib membawa identitas resmi yang masih berlaku seperti KTP, SIM, atau paspor.
+
+Tanya: Apakah kunjungan tanpa janji bisa dilayani?
+Jawab: Bisa, namun sangat disarankan membuat janji terlebih dahulu agar proses konfirmasi host lebih cepat.
+
+Tanya: Jam operasional kantor berapa?
+Jawab: Jam operasional kantor adalah Senin sampai Jumat pukul 08.00 sampai 17.00 WIB.
+
+Tanya: Apakah buka di akhir pekan?
+Jawab: Secara umum kantor tidak beroperasi pada Sabtu dan Minggu, kecuali ada kebutuhan operasional khusus.
+
+Tanya: Bagaimana cara menghubungi perusahaan?
+Jawab: Kontak perusahaan dapat melalui telepon kantor, email resmi, atau bantuan resepsionis untuk diarahkan ke departemen terkait.
+
+Tanya: Departemen apa saja yang umum di perusahaan?
+Jawab: Departemen umum mencakup Produksi, Quality Control, Quality Assurance, Engineering, HR/GA, Purchasing, Logistik, dan Finance.
+
+Tanya: Bagaimana prosedur meeting dengan karyawan?
+Jawab: Visitor menyampaikan tujuan kunjungan, resepsionis menghubungi host, lalu meeting dilakukan sesuai ketersediaan ruang dan jadwal.
+
+Tanya: Apakah tersedia ruang meeting untuk tamu?
+Jawab: Tersedia ruang meeting sesuai kebutuhan dan ketersediaan, dengan koordinasi resepsionis atau host.
+
+Tanya: Apakah perusahaan menerapkan standar K3?
+Jawab: Ya, perusahaan menerapkan prosedur K3 dan tamu wajib mengikuti instruksi keselamatan selama berada di area perusahaan.
+
+Tanya: Apakah ada APD untuk tamu area produksi?
+Jawab: Jika kunjungan memasuki area tertentu, tamu akan diberikan instruksi penggunaan APD sesuai ketentuan internal.
+
+Tanya: Apakah perusahaan membuka lowongan kerja?
+Jawab: Informasi lowongan kerja diumumkan melalui kanal resmi perusahaan dan mitra rekrutmen yang ditunjuk.
+
+Tanya: Bagaimana cara melamar kerja?
+Jawab: Pelamar dapat mengikuti instruksi pada pengumuman resmi lowongan, termasuk persyaratan dokumen dan tahapan seleksi.
+
+Tanya: Apakah perusahaan menerima magang?
+Jawab: Program magang dapat tersedia sesuai kebutuhan departemen dan kebijakan periode berjalan.
+
+Tanya: Apakah perusahaan punya kebijakan anti-gratifikasi?
+Jawab: Ya, perusahaan menerapkan kebijakan etika bisnis dan kepatuhan, termasuk anti-gratifikasi dan anti-penyuapan.
+
+Tanya: Apakah data tamu dijaga kerahasiaannya?
+Jawab: Data tamu dikelola sesuai kebijakan internal dan digunakan untuk kepentingan keamanan serta administrasi kunjungan.
+
+Tanya: Bagaimana jika tamu membutuhkan bantuan khusus?
+Jawab: Tamu dapat menyampaikan kebutuhan khusus ke resepsionis agar disiapkan dukungan yang diperlukan.
+
+Tanya: Apa yang harus dilakukan jika terjadi keadaan darurat?
+Jawab: Ikuti arahan petugas keamanan, gunakan jalur evakuasi, dan berkumpul di titik kumpul sesuai instruksi perusahaan.
+
+Tanya: Apakah tersedia area parkir tamu?
+Jawab: Ya, tersedia area parkir tamu di area yang ditentukan dekat akses lobi.
+
+Tanya: Apakah tersedia musala dan toilet untuk tamu?
+Jawab: Ya, fasilitas musala dan toilet tersedia, dan lokasi detail dapat ditunjukkan oleh resepsionis.
+
+Tanya: Apakah tamu bisa menggunakan WiFi?
+Jawab: Akses WiFi tamu mengikuti kebijakan internal, dan aktivasi dapat dibantu host atau resepsionis.
+
+Tanya: Jika informasi belum tersedia, apa yang harus dilakukan visitor?
+Jawab: Visitor dapat meminta bantuan resepsionis untuk dihubungkan ke departemen atau PIC yang berwenang.

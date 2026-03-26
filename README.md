@@ -2,6 +2,7 @@
 
 ## Dokumentasi
 
+- Diagram workflow ringkas: [project_workflow_diagram.md](project_workflow_diagram.md)
 - Workflow implementasi saat ini: [WORKFLOW.md](WORKFLOW.md)
 - Rekomendasi arsitektur pipeline (Ollama + pgvector): [ARSITEKTUR_ALUR_SISTEM_OLLAMA.md](ARSITEKTUR_ALUR_SISTEM_OLLAMA.md)
 - Panduan aktivasi pgvector murni (Windows + Laragon): [PANDUAN_PGVECTOR_WINDOWS_LARAGON.md](PANDUAN_PGVECTOR_WINDOWS_LARAGON.md)

@@ -1,545 +1,428 @@
-# Virtual Receptionist — Workflow & Tech Stack Documentation
+# Virtual Receptionist - Workflow and Architecture
 
-**Proyek:** Virtual Receptionist Kiosk PT Akebono Brake Astra Indonesia  
-**Tanggal:** Maret 2026  
-**Status Build:** Development / Internal Testing
-
----
-
-## DAFTAR ISI
-
-1. [Gambaran Umum Sistem](#1-gambaran-umum-sistem)
-2. [Arsitektur Sistem](#2-arsitektur-sistem)
-3. [Alur Kerja Lengkap (Workflow)](#3-alur-kerja-lengkap-workflow)
-4. [Tech Stack Lengkap](#4-tech-stack-lengkap)
-5. [Status Progress Fitur](#5-status-progress-fitur)
-6. [Struktur Folder Project](#6-struktur-folder-project)
-7. [Konfigurasi (.env)](#7-konfigurasi-env)
-8. [Arsitektur Rekomendasi](#8-arsitektur-rekomendasi)
+**Project:** Virtual Receptionist Kiosk PT Akebono Brake Astra Indonesia  
+**Last Updated:** 2026-03-26  
+**Build Status:** active development with production-oriented architecture
 
 ---
 
-## 1. GAMBARAN UMUM SISTEM
+## 1. System Summary
 
-Virtual Receptionist adalah sistem kiosk berbasis AI yang berjalan **100% lokal** (tidak memerlukan koneksi internet untuk fungsi inti). Tamu yang datang ke lobby PT Akebono Brake Astra Indonesia dapat berinteraksi dengan sistem untuk:
+This project is no longer just a chatbot with a UI. The codebase already follows the shape of a local/on-prem AI receptionist system:
 
-- Mendapatkan informasi tentang perusahaan
-- Menghubungi karyawan tertentu via WhatsApp
-- Mengajukan pertanyaan dalam Bahasa Indonesia
-- Mendapatkan jawaban bersuara (Text-to-Speech)
+- visitor detection and face recognition
+- controlled session lifecycle
+- intent classification and memory
+- deterministic shortcut responses
+- hybrid knowledge retrieval
+- optional LLM reasoning
+- guided employee visit flow
+- employee contact and retry handling
+- admin dashboard and operational endpoints
 
-Seluruh pemrosesan AI (LLM, TTS) berjalan di mesin lokal — **data tidak pernah dikirim ke cloud** (kecuali Live Search DuckDuckGo jika diaktifkan).
+The important design stance is simple:
 
----
+> The kiosk should be a deterministic business system first, and an AI assistant second.
 
-## 2. ARSITEKTUR SISTEM
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    BROWSER / KIOSK UI                        │
-│              app/static/ui.html                              │
-│  - Tampilan layar sentuh                                     │
-│  - Browser Web Speech API (STT fallback)                     │
-│  - Audio playback <audio> tag                                │
-│  - Admin Panel (Dokumen + Face Registry)                     │
-└───────────────────────┬─────────────────────────────────────┘
-                        │ HTTP REST (JSON)
-                        ▼
-┌─────────────────────────────────────────────────────────────┐
-│               FASTAPI BACKEND (Port 8000)                    │
-│                    app/main.py                               │
-│  Endpoints:                                                  │
-│  POST /session/start          → mulai sesi tamu             │
-│  POST /conversation/reply     → kirim pertanyaan            │
-│  POST /session/end            → akhiri sesi                 │
-│  GET  /audio/{filename}       → ambil file WAV TTS          │
-│  POST /admin/documents        → upload dokumen              │
-│  GET  /admin/documents        → list dokumen                │
-│  DELETE /admin/documents/{id} → hapus dokumen              │
-│  POST /knowledge/search       → cari konten BM25            │
-│  (FAQ endpoints removed)                                     │
-└───────────────────────┬─────────────────────────────────────┘
-                        │
-                        ▼
-┌─────────────────────────────────────────────────────────────┐
-│              ORCHESTRATOR (Otak Sistem)                      │
-│              app/orchestrator.py                             │
-│  Mengkoordinasikan semua service:                            │
-│  STT → Knowledge → LLM → TTS → DB → WhatsApp               │
-└──────┬──────┬──────┬──────┬──────┬───────────┬─────────────┘
-       │      │      │      │      │            │
-       ▼      ▼      ▼      ▼      ▼            ▼
-     STT  Knowledge  LLM   TTS    DB         WhatsApp
-   Whisper BM25+Chunk Ollama Piper Postgres  Service
-```
+That is the difference between a demo that "works today" and a system that is still maintainable six months later.
 
 ---
 
-## 3. ALUR KERJA LENGKAP (WORKFLOW)
+## 2. Core Architecture Principle
 
-### 3.1 State Machine (Mesin Status)
+The recommended local AI workflow for this kiosk is:
 
-Sistem menggunakan finite state machine yang ketat. Setiap aksi hanya bisa dilakukan dari state yang tepat.
-
-```
-BOOTING
-   │ (boot selesai, semua service OK)
-   ▼
-IDLE ──────────────────────────────────────┐
-   │ (tamu terdeteksi kamera / klik layar) │
-   ▼                                       │
-FACE_DETECTED                              │
-   │ (sesi dibuat, salam diucapkan)        │
-   ▼                                       │
-CONVERSING ◄──────────────────────┐        │
-   │ (tamu kirim pesan)            │        │
-   ▼                               │        │
-PROCESSING_ACTION                  │        │
-   │ (misal: hubungi karyawan)     │        │
-   └───────────────────────────────┘        │
-   │ (tamu selesai / sesi timeout)          │
-   ▼                                        │
-SESSION_END                                 │
-   └────────────────────────────────────────┘
+```text
+Visitor detection
+    -> greeting
+    -> voice/text input
+    -> STT
+    -> text cleanup
+    -> intent detection
+    -> FAQ / database / retrieval
+    -> LLM only when needed
+    -> response text
+    -> TTS / avatar speaking
+    -> continue session or end session
 ```
 
-### 3.2 Alur Percakapan (Conversation Pipeline)
+In this repository, that principle is implemented through layered services, not through one giant prompt.
 
-Ini adalah inti sistem — setiap kali tamu mengirim pesan, sistem menjalankan pipeline ini:
+---
 
-```
-Tamu kirim teks / suara
-         |
-         v
-1) STT (Whisper / teks langsung)
-         |
-         v
-2) Knowledge Context (BM25 dokumen)
-   - match -> siapkan konteks
-   - tidak ada -> konteks kosong
-         |
-         v
-3) Ollama (gunakan konteks + history)
-```
+## 3. Simplified Workflow Mapped To Code
 
-**Detail Tier Decision (4 tingkat respons):**
+Workflow yang Anda kirim sudah sangat dekat dengan alur runtime di project ini. Berikut pemetaan langkah ringkasnya ke implementasi saat ini:
 
-| Tier | Kondisi | Tindakan | Kecepatan |
-|------|---------|----------|-----------|
-| **0** | Kata kunci selesai/bye | End session deterministik | < 1ms |
-| **1** | Salam (halo, pagi, dll) | Balas salam tanpa LLM | < 1ms |
-| **2** | Konteks dokumen tersedia | Panggil Ollama + konteks | ~2-5 detik |
-| **3** | Tidak ada konteks (info query) | Jawaban \"informasi belum tersedia\" | < 5ms |
-| **4** | Non-info tanpa konteks | Panggil Ollama dengan history | ~2-5 detik |
+| Workflow step | Current implementation |
+|---|---|
+| `IDLE_STATE` | State machine berada di `KioskState.IDLE` di `app/state_machine.py` |
+| Detect visitor via camera | `POST /vision/proximity-detect`, `POST /vision/proximity-detect-auto`, `POST /vision/detect-face` di `app/main.py`, diteruskan ke `detect_visitor_nearby()` dan `detect_face()` di `app/orchestrator.py` |
+| Known face vs unknown face greeting | `detect_face()` memilih `_build_recognized_greeting()` atau `_build_guest_greeting()` di `app/orchestrator.py` |
+| Wait input: voice or text | UI browser di `app/static/ui.html` mendukung voice dan text; backend menerima input lewat `POST /conversation/input` |
+| `STT(audio)` | `WhisperSTTService.transcribe()` di `app/services/stt.py`; saat ini jalur default masih text pass-through, dan file-audio transcription tersedia lewat `transcribe_audio_file()` |
+| `preprocess(text)` | `_preprocess_query()` di `app/orchestrator.py` |
+| `detect_intent(clean_text)` | `IntentClassifierService.classify()` di `app/services/intent.py` |
+| `get_session_context()` | `_get_session_context()` di `app/orchestrator.py`, backed by `ConversationMemoryManager` di `app/services/memory.py` |
+| `FAQ` branch | `KnowledgeBaseService.lookup_faq_answer()` dipakai di jalur direct knowledge pada `process_conversation()` |
+| `DATABASE` branch | Tidak ada satu fungsi `query_database()` tunggal; alur database-backed tersebar di `app/services/db.py`, `app/services/visit_flow.py`, dan `app/services/contact_action.py` |
+| `RAG` branch | `KnowledgeRetrievalService.build_context()` di `app/services/retrieval.py`, lalu `OllamaLLMService.generate_intent()` menggunakan knowledge context |
+| `CONTACT_EMPLOYEE` branch | `ContactActionService.handle_contact_employee()` di `app/services/contact_action.py` dan `WhatsAppService.notify_employee()` |
+| default `LLM(clean_text)` | `OllamaLLMService.generate_intent()` di `app/services/llm.py` |
+| `format_response(response)` | Di runtime saat ini peran ini diwakili oleh `_naturalize_response()` dan `_respond_and_speak()` di `app/orchestrator.py` |
+| `TTS(final_text)` and speaking output | Backend memanggil `TTSService.speak()`; output user-facing aktif saat ini terutama browser speech synthesis + avatar `SPEAKING` di `app/static/ui.html` |
+| Loop / end session | `process_conversation()` melanjutkan turn berikutnya; `end_session()` mengembalikan state ke `IDLE` |
 
-### 3.3 Alur Knowledge (BM25 + Chunks)
+Versi bisnis-singkatnya bisa dibaca seperti ini:
 
-```
-Pertanyaan masuk
-       |
-       v
-BM25+ Document Chunks
-(dokumen diupload via Admin Panel, di-chunk)
-       |
-       v
-Hasil: konteks dokumen untuk Ollama (atau kosong jika tidak ada match)
-```
-
-### 3.4 Alur Upload Dokumen (Admin)
-
-```
-Admin upload file (PDF / DOCX / TXT)
-         │
-         ▼
-┌─────────────────────────────────┐
-│ extract_text()                  │
-│ PDF → pypdf                     │
-│ DOCX → python-docx              │
-│ TXT → langsung baca             │
-└───────────────┬─────────────────┘
-                │ teks mentah
-                ▼
-┌─────────────────────────────────┐
-│ chunk_text()                    │
-│ - Bagi per paragraf/bullet + kalimat              │
-│ - Max 200 kata per chunk        │
-│ - Overlap 60 kata antar chunk   │
-│ - Filter chunk < 3 kata         │
-└───────────────┬─────────────────┘
-                │ list[chunk_text]
-                ▼
-┌─────────────────────────────────┐
-│ Simpan ke PostgreSQL             │
-│ knowledge_documents             │
-│ knowledge_chunks                │
-└───────────────┬─────────────────┘
-                │
-                ▼
-┌─────────────────────────────────┐
-│ Rebuild BM25Plus index di RAM   │
-│ (indeks ulang semua chunks)     │
-└─────────────────────────────────┘
+```text
+IDLE
+ -> detect visitor
+ -> known / unknown greeting
+ -> wait text or voice input
+ -> STT if needed
+ -> preprocess + intent + session context
+ -> FAQ / database-backed action / RAG / contact employee / generic LLM
+ -> format response
+ -> TTS + speaking animation
+ -> loop until session ends
 ```
 
-### 3.5 Alur TTS (Text-to-Speech)
+Dua nuance penting dari implementasi saat ini:
 
-```
-Teks respons dari LLM
-         │
-         ▼
-┌─────────────────────────────────┐
-│ TTSService.speak()              │
-│ Jika real_enabled=true:         │
-│   Jalankan piper.exe (binary)   │
-│   Input: teks via stdin         │
-│   Output: file .wav             │
-│   Model: id_ID-news_tts-medium  │
-│   (Bahasa Indonesia)            │
-└───────────────┬─────────────────┘
-                │ path: audio/<session>-<ts>.wav
-                ▼
-┌─────────────────────────────────┐
-│ Browser minta GET /audio/xxx.wav│
-│ <audio>.play()                  │
-│ Saat audio selesai → hideSpeech │
-│ (bubble teks hilang dengan TTS) │
-└─────────────────────────────────┘
-```
+- STT real untuk audio file sudah ada, tetapi jalur percakapan utama masih menerima teks sebagai input normal.
+- TTS backend ada sebagai interface, namun output suara yang aktif untuk UI kiosk saat ini terutama memakai browser speech synthesis dan state avatar.
 
-### 3.6 Alur WhatsApp (Belum Aktif)
+---
 
-```
-Tamu: "Saya mau ketemu Pak Budi"
-         │
-         ▼
-[LLM detect intent: request_contact_employee]
-[target_employee: "Pak Budi"]
-         │
-         ▼
-WhatsAppService.notify_employee()
-POST http://localhost:9000/notify
-{
-  "session_id": "xxx",
-  "employee_name": "Pak Budi",
-  "message": "Ada tamu di lobby atas nama Visitor"
-}
-         │
-         ▼
-Karyawan terima notifikasi WhatsApp
+## 4. End-to-End Workflow
+
+```mermaid
+flowchart TD
+    A[Idle kiosk] --> B{Visitor detected?}
+    B -- No --> A
+    B -- Yes --> C[Proximity detect / face scan]
+    C --> D{Known face?}
+    D -- Yes --> E[Personalized greeting]
+    D -- No --> F[General greeting]
+    E --> G[Visitor speaks or types]
+    F --> G
+    G --> H[STT or direct text]
+    H --> I[Guardrail + preprocessing]
+    I --> J[Intent classifier + session memory]
+    J --> K{Employee visit request?}
+    K -- Yes --> L[Guided visit flow]
+    L --> M[Notify employee / queue retry]
+    M --> N[Response text]
+    K -- No --> O{Shortcut / fast path hit?}
+    O -- Yes --> N
+    O -- No --> P[Query routing]
+    P --> Q{Direct company knowledge path?}
+    Q -- Yes --> R[FAQ shortcut / profile shortcut / grounded retrieval]
+    Q -- No --> S[Hybrid retrieval + optional LLM]
+    R --> N
+    S --> N
+    N --> T[Store response + update context]
+    T --> U[Browser TTS + avatar speaking]
+    U --> V{Continue conversation?}
+    V -- Yes --> G
+    V -- No --> W[Session end -> idle]
 ```
 
 ---
 
-## 4. TECH STACK LENGKAP
+## 5. Runtime State Machine
 
-### 4.1 Backend Framework
+The kiosk is governed by an explicit state machine in `app/state_machine.py`.
 
-#### **FastAPI** (Python)
-- **Versi:** latest via pip
-- **Kegunaan:** Web framework untuk membuat REST API. Semua komunikasi antara browser kiosk dan otak sistem (orchestrator) melewati FastAPI.
-- **Kenapa FastAPI?** Mendukung `async/await` secara native — penting karena sistem perlu menjalankan LLM, TTS, dan database *secara paralel* tanpa saling menunggu. Dokumentasi API otomatis tersedia di `http://localhost:8000/docs`.
-- **File:** `app/main.py`
+```mermaid
+stateDiagram-v2
+    [*] --> BOOTING
+    BOOTING --> IDLE
 
-#### **Uvicorn**
-- **Kegunaan:** ASGI server — program yang menjalankan FastAPI. Seperti Apache/Nginx tapi untuk Python async. Mode `--reload` memuat ulang kode otomatis saat file diubah (sangat berguna saat development).
-- **Perintah:** `uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload`
+    IDLE --> PROXIMITY_DETECTED
+    IDLE --> FACE_SCANNING
+    IDLE --> FACE_DETECTED
+    IDLE --> CONVERSING
 
-#### **Pydantic / pydantic-settings**
-- **Kegunaan:** Validasi data otomatis. Setiap request ke API divalidasi strukturnya — jika frontend kirim tipe data salah, FastAPI langsung tolak dengan error 422. `pydantic-settings` dipakai untuk membaca file `.env` ke class `Settings`.
-- **File:** `app/models.py`, `app/config.py`
+    PROXIMITY_DETECTED --> FACE_SCANNING
+    PROXIMITY_DETECTED --> SESSION_END
+    PROXIMITY_DETECTED --> IDLE
 
----
+    FACE_SCANNING --> GREETING
+    FACE_SCANNING --> SESSION_END
+    FACE_SCANNING --> IDLE
 
-### 4.2 AI / LLM
+    GREETING --> CONVERSING
+    GREETING --> SESSION_END
 
-#### **Ollama**
-- **Port:** `localhost:11434`
-- **Model aktif:** `llama3.2:3b`
-- **Kegunaan:** Menjalankan Large Language Model (LLM) secara lokal di hardware kiosk. Ollama adalah "engine" yang memuat model AI ke VRAM dan melayani request teks.
-- **Kenapa Ollama?** Gratis, berjalan offline, mendukung banyak model open-source (Qwen, Mistral, LLaMA, dll.), dan punya API yang mirip OpenAI sehingga mudah ditukar modelnya.
-- **Model llama3.2:3b:** Model 3 miliar parameter yang ringan, cocok untuk inferensi lokal, dan memadai untuk tugas resepsionis virtual.
-- **Konfigurasi:** `num_predict=120`, `temperature=0.2`, `num_ctx=2048`
-- **File:** `app/services/llm.py`
+    FACE_DETECTED --> CONVERSING
+    FACE_DETECTED --> SESSION_END
 
----
+    CONVERSING --> PROCESSING_ACTION
+    CONVERSING --> SESSION_END
 
-### 4.3 Speech-to-Text (STT)
+    PROCESSING_ACTION --> CONVERSING
+    PROCESSING_ACTION --> SESSION_END
 
-#### **Browser Web Speech API** *(Mode Aktif)*
-- **Kegunaan:** Mentranskripsi suara tamu langsung di browser menggunakan kemampuan built-in Chrome/Edge. Teks hasil transkripsi dikirim sebagai teks biasa ke backend.
-- **Keunggulan:** Gratis, tidak perlu install apapun, bekerja real-time.
-- **Kelemahan:** Memerlukan internet (Chrome mengirim audio ke server Google), kualitas tergantung browser.
-
-#### **OpenAI Whisper / faster-whisper** *(Direncanakan, Belum Aktif)*
-- **Status:** `VR_STT_REAL_ENABLED=false` (dimatikan)
-- **Kegunaan (jika diaktifkan):** Transkripsi audio offline. Browser merekam suara via `MediaRecorder API`, lalu upload file audio ke endpoint `POST /stt/transcribe`, dan Whisper yang berjalan lokal melakukan transkripsi.
-- **Library:** `faster-whisper` (implementasi Whisper yang 4x lebih cepat dengan CTranslate2)
-- **File:** `app/services/stt.py`
-
----
-
-### 4.4 Text-to-Speech (TTS)
-
-#### **Piper TTS** *(Aktif)*
-- **Binary:** `piper/piper/piper.exe`
-- **Model:** `piper/id_ID-news_tts-medium.onnx` (63MB, Bahasa Indonesia)
-- **Kegunaan:** Mengubah teks respons menjadi suara dalam Bahasa Indonesia. Teks dikirim ke `piper.exe` via stdin, output berupa file `.wav` yang disimpan di folder `audio/`.
-- **Kenapa Piper?** Berjalan 100% offline, suara natural untuk Bahasa Indonesia (model `news_tts`), sangat cepat (RTF ~0.09 artinya 1 detik teks = 0.09 detik proses).
-- **Integrasi asyncio:** Piper dijalankan di thread terpisah via `asyncio.to_thread()` agar tidak memblokir event loop FastAPI.
-- **Windows flag:** `CREATE_NEW_PROCESS_GROUP` agar proses Piper tidak terbunuh saat uvicorn hot-reload.
-- **File:** `app/services/tts.py`
-
-#### **Browser TTS** *(Fallback)*
-- **Kegunaan:** Jika file WAV dari Piper gagal dimuat atau Piper dimatikan, browser menggunakan `SpeechSynthesisUtterance` (built-in browser) sebagai cadangan.
-- **File:** `app/static/ui.html` — fungsi `speakBrowser()`
-
----
-
-### 4.5 Knowledge Base (Basis Pengetahuan)
-
-#### **BM25Plus + Document Chunks**
-- **Library:** `rank_bm25` (BM25Plus)
-- **Kegunaan:** Mencari informasi di dokumen yang diupload admin (PDF/DOCX/TXT). Dokumen di-chunk menjadi potongan kecil (200 kata dengan overlap 60 kata), lalu diindeks menggunakan algoritma BM25Plus di RAM.
-- **Kenapa BM25Plus (bukan BM25Okapi)?** `BM25Okapi` bisa menghasilkan skor negatif untuk corpus kecil. `BM25Plus` menjamin skor ≥ 0 — lebih stabil untuk corpus dokumen yang berkembang perlahan.
-- **Kenapa BM25 (bukan embedding vector)?** BM25 tidak perlu model embedding (hemat RAM/GPU), deterministik (hasil selalu sama), dan sangat efisien untuk pencarian kata kunci relevan.
-- **Storage:** Chunks disimpan permanen di PostgreSQL (`knowledge_chunks` table). Index BM25 dibangun ulang di RAM setiap kali server restart atau dokumen berubah.
-- **File:** `app/services/knowledge.py`, `app/services/chunker.py`
-
----
-
-### 4.6 Database
-
-#### **PostgreSQL**
-- **Port:** `localhost:5432`
-- **Database:** `virtual_receptionist2`
-- **User:** `postgres`
-- **Kegunaan:** Menyimpan semua data persisten:
-  - `sessions` — log setiap sesi tamu (nama, waktu mulai/selesai, alasan selesai)
-  - `messages` — histori percakapan per sesi (user + assistant turns)
-  - `knowledge_documents` — metadata dokumen yang diupload
-  - `knowledge_chunks` — potongan teks dari setiap dokumen (untuk BM25)
-- **Library Python:** `asyncpg` (driver PostgreSQL async — tidak memblokir event loop)
-- **Auto-schema:** Tabel dibuat otomatis saat `VR_DATABASE_AUTO_INIT_SCHEMA=true`
-- **File:** `app/services/db.py`
-
-#### **InMemoryDatabaseService** *(Fallback)*
-- **Kegunaan:** Jika PostgreSQL tidak tersedia, sistem beralih ke penyimpanan di RAM (data hilang saat server restart). Berguna untuk development tanpa PostgreSQL.
-- **File:** `app/services/db.py`
-
----
-
-### 4.7 Frontend / UI
-
-#### **HTML + CSS + Vanilla JavaScript** (Single File)
-- **File:** `app/static/ui.html`
-- **Kegunaan:** Tampilan kiosk yang dijalankan di browser. Tidak menggunakan framework (React/Vue) agar ringan dan bisa berjalan di browser kiosk sederhana.
-- **Fitur UI:**
-  - Tampilan sambutan dengan nama perusahaan
-  - Bubble teks percakapan (muncul saat AI berbicara, hilang saat audio selesai)
-  - Input teks manual (alternatif suara)
-  - Tombol mikrofon (Web Speech API)
-  - Admin Panel (Dokumen + Face Registry)
-    - Tab Dokumen: upload/delete PDF/DOCX/TXT
-    - Tab Face Registry: daftar wajah terdaftar
-
----
-
-### 4.8 Document Chunking
-
-#### **pypdf**
-- **Kegunaan:** Membaca file PDF dan mengekstrak teks mentah.
-- **File:** `app/services/chunker.py`
-
-#### **python-docx**
-- **Kegunaan:** Membaca file Microsoft Word (.docx) dan mengekstrak teks per paragraf.
-- **File:** `app/services/chunker.py`
-
-#### **python-multipart**
-- **Kegunaan:** Memungkinkan FastAPI menerima upload file (`multipart/form-data`). Dibutuhkan untuk endpoint `POST /admin/documents`.
-
----
-
-### 4.9 Live Search
-
-#### **duckduckgo-search (DDGS)**
-- **Kegunaan:** Jika tamu bertanya tentang informasi real-time yang tidak ada di dokumen (misal: berita terkini, harga saham), sistem bisa mencari via DuckDuckGo.
-- **Status di project ini:** Aktif (`VR_LIVE_SEARCH_ENABLED=true`) tapi hanya dipanggil jika query benar-benar butuh data live (tidak untuk pertanyaan tentang perusahaan).
-- **Konfigurasi:** `max_results=2`, `timeout=2s` (batas ketat agar tidak memperlambat respons)
-- **File:** `app/services/live_search.py`
-
----
-
-### 4.10 WhatsApp Integration
-
-#### **httpx** + WhatsApp Bridge Service
-- **Status:** Direncanakan, belum aktif (`VR_WHATSAPP_REQUIRED=false`)
-- **Kegunaan:** Saat tamu ingin menemui karyawan tertentu, sistem kirim notifikasi WhatsApp ke karyawan via service pihak ketiga (misal: WA Gateway di `localhost:9000`).
-- **Library:** `httpx` (HTTP client async untuk Python)
-- **File:** `app/services/wa.py`
-
----
-
-### 4.11 LRU Cache (In-Memory)
-
-#### **Custom `_LRUCache` class**
-- **Kegunaan:** Menyimpan 64 respons terakhir dari Ollama di RAM. Jika tamu yang berbeda menanyakan pertanyaan yang sama (atau mirip), sistem mengembalikan jawaban dari cache tanpa memanggil Ollama lagi.
-- **Normalisasi cache key:** Teks di-lowercase, tanda baca dihapus, spasi di-collapse — sehingga "Produk apa?" dan "produk apa" dianggap query yang sama.
-- **File:** `app/services/llm.py`
-
----
-
-## 5. STATUS PROGRESS FITUR
-
-### ✅ Selesai (Production-ready)
-
-| Fitur | Detail |
-|-------|--------|
-| **FastAPI Backend** | Semua route utama berjalan, validasi input, error handling |
-| **State Machine** | 6 state (BOOTING → IDLE → FACE_DETECTED → CONVERSING → PROCESSING_ACTION → SESSION_END) |
-| **Percakapan** | Pipeline lengkap: STT → Knowledge → LLM → TTS → DB |
-| **Knowledge Documents** | Dokumen + chunk BM25 sebagai konteks |
-| **BM25+ Document Search** | Upload PDF/DOCX/TXT, chunking, BM25Plus index, search API |
-| **Piper TTS** | Bahasa Indonesia, model `news_tts-medium`, output WAV, async |
-| **PostgreSQL** | Semua tabel auto-init, session log, conversation history, chunks |
-| **Admin Panel** | Tab Dokumen + Tab Face Registry |
-| **Speech Bubble Sync** | Bubble teks hilang tepat saat audio TTS selesai diputar |
-| **LRU Cache** | 64 entry, normalisasi otomatis, Grounding Ollama untuk query duplikat |
-| **LLM Tier System** | 4-tier: deterministik → salam → konteks dokumen → Ollama |
-| **Health Check API** | `GET /system/health` — status semua service |
-| **InMemory Fallback DB** | Berjalan tanpa PostgreSQL untuk development |
-
-### 🚧 Belum Selesai / Planned
-
-| Fitur | Keterangan |
-|-------|-----------|
-| **Admin Authentication** | `VR_ADMIN_TOKEN` belum diimplementasi. Admin panel saat ini bisa diakses siapa saja yang tahu cara membuka overlay. Perlu header `X-Admin-Token` di semua route `/admin/*`. |
-| **Real Whisper STT** | `VR_STT_REAL_ENABLED=false`. Browser Web Speech API masih dipakai. Perlu endpoint `POST /stt/transcribe` yang menerima blob audio dari `MediaRecorder`. |
-| **WhatsApp Integration** | Service di `localhost:9000` belum ada. `VR_WHATSAPP_REQUIRED=false`. Kode sudah siap di `wa.py`, tinggal jalankan WA Gateway. |
-| **Visitor Log UI** | Data sesi sudah tersimpan di PostgreSQL tapi belum ada tab di Admin Panel untuk melihatnya. |
-| **Face Recognition (Real)** | Saat ini `face.py` hanya simulasi. Perlu kamera + library `face_recognition` / `deepface`. |
-| **Proximity Sensor** | Endpoint `/vision/proximity-detect` sudah ada tapi perlu hardware sensor atau kamera depth. |
-| **Kiosk Mode** | Belum ada konfigurasi untuk fullscreen auto-start di Windows/Linux kiosk. |
-
----
-
-## 6. STRUKTUR FOLDER PROJECT
-
-```
-VR/
-├── .env                        # Konfigurasi environment (tidak di-commit ke git)
-├── pyproject.toml              # Dependency list
-├── README.md                   # Dokumentasi singkat
-├── WORKFLOW.md                 # File ini
-│
-├── app/                        # Source code utama
-│   ├── main.py                 # FastAPI app, semua route/endpoint
-│   ├── orchestrator.py         # Koordinator semua service (otak sistem)
-│   ├── state_machine.py        # Finite state machine (BOOTING/IDLE/CONVERSING/dll)
-│   ├── models.py               # Pydantic models (request/response schema)
-│   ├── config.py               # Settings dari .env
-│   │
-│   ├── services/
-│   │   ├── db.py               # PostgreSQL + InMemory database abstraction
-│   │   ├── knowledge.py        # BM25Plus document search + chunk context
-│   │   ├── chunker.py          # PDF/DOCX/TXT extractor + text chunking
-│   │   ├── llm.py              # Ollama LLM client + LRU cache + tier routing
-│   │   ├── tts.py              # Piper TTS (text → WAV file)
-│   │   ├── stt.py              # Whisper STT (audio → text)
-│   │   ├── face.py             # Face recognition (simulasi)
-│   │   ├── live_search.py      # DuckDuckGo live search
-│   │   └── wa.py               # WhatsApp notification client
-│   │
-│   └── static/
-│       └── ui.html             # Seluruh UI kiosk (HTML + CSS + JS, single file)
-│
-├── data/
-│
-├── piper/                      # Piper TTS binary + model
-│   ├── piper/
-│   │   └── piper.exe           # Binary Piper TTS (Windows)
-│   └── id_ID-news_tts-medium.onnx   # Model suara Bahasa Indonesia (63MB)
-│
-├── audio/                      # Output WAV dari Piper (dibuat otomatis)
-│   └── <session_id>-<timestamp>.wav
-│
-└── scripts/
-    └── reset-postgres-password.ps1
+    SESSION_END --> IDLE
 ```
 
----
-
-## 7. KONFIGURASI (.env)
-
-```dotenv
-# ── LLM ──────────────────────────────────────
-VR_OLLAMA_MODEL=llama3.2:3b         # Model LLM yang dipakai
-VR_OLLAMA_TIMEOUT_SECONDS=12        # Batas waktu tunggu Ollama (detik)
-VR_LLM_ANSWER_MODE=always            # always=Ollama jawab
-
-# ── Knowledge ────────────────────────────────
-
-# ── Live Search ──────────────────────────────
-VR_LIVE_SEARCH_MAX_RESULTS=2        # Jumlah hasil DuckDuckGo
-VR_LIVE_SEARCH_TIMEOUT_SECONDS=2    # Batas waktu search (detik)
-
-# ── TTS (Text-to-Speech) ─────────────────────
-VR_TTS_REAL_ENABLED=true            # true = pakai Piper, false = browser TTS saja
-VR_TTS_OUTPUT_DIR=audio             # Folder output file WAV
-VR_TTS_PIPER_EXECUTABLE=piper/piper/piper.exe
-VR_TTS_PIPER_MODEL_PATH=piper/id_ID-news_tts-medium.onnx
-
-# ── Session ───────────────────────────────────
-VR_SESSION_TIMEOUT_SECONDS=300      # Auto-end sesi setelah 5 menit idle
-
-# ── Database ─────────────────────────────────
-VR_DATABASE_NAME=virtual_receptionist2
-# (host, port, user, password default: localhost:5432, postgres/postgres)
-```
+This matters because the kiosk is not just answering text. It is controlling user presence, greeting, guided action, and safe reset behavior.
 
 ---
 
-## 8. ARSITEKTUR REKOMENDASI
+## 6. Runtime Pipeline In This Repository
 
-Dokumen ini menjelaskan **arsitektur implementasi aktif** pada codebase saat ini.
+### 6.1 Session Start and Visitor Detection
 
-Untuk referensi desain pipeline target yang lebih ringkas dan teroptimasi (FastAPI + Ollama + PostgreSQL + pgvector, dengan TTS asynchronous), lihat:
+There are three main ways a session begins:
 
-- [ARSITEKTUR_ALUR_SISTEM_OLLAMA.md](ARSITEKTUR_ALUR_SISTEM_OLLAMA.md)
+1. Camera-driven visitor detection through `/vision/proximity-detect`, `/vision/proximity-detect-auto`, or `/vision/detect-face`.
+2. Manual session start through `POST /session/start`.
+3. Admin or recovery flows that force the state machine back to `IDLE` through `POST /system/reset`.
+
+Face handling is more than a stub. `app/services/face.py` already includes:
+
+- camera loop management
+- face sample preparation and registry storage
+- LBPH recognition
+- optional InsightFace embedding backend
+- multi-frame confidence scoring
+- camera presence and proximity estimation
+
+### 6.2 Conversation Processing
+
+Main route: `POST /conversation/input`
+
+The current runtime path in `VirtualReceptionistOrchestrator.process_conversation()` is:
+
+1. Validate session and state.
+2. Run STT through `WhisperSTTService`.
+3. Persist the user message to the database.
+4. Preprocess text and advance session memory turn.
+5. Run input guardrail checks.
+6. Run deterministic/keyword intent classification through `IntentClassifierService`.
+7. Record intent telemetry through `RuntimeObservabilityService`.
+8. Try guided employee-visit flow first.
+9. Try shortcut intents such as end-session, smalltalk redirection, or complaint handling.
+10. Try deterministic employee-contact shortcut.
+11. Try summarize-last shortcut.
+12. Try fast-path router and cache layers:
+    - L1 exact cache
+    - L2 semantic cache
+    - retrieval cache
+13. Run `QueryRoutingService` to decide:
+    - ask for clarification
+    - reject out-of-scope question
+    - use direct knowledge path
+    - continue to retrieval/LLM path
+14. If direct knowledge path is valid, answer through:
+    - profile shortcut
+    - FAQ shortcut
+    - grounded answer from retrieval rows
+    - floor/location fallback
+15. If needed, build hybrid knowledge context from BM25 and vector search.
+16. Optionally run live search for time-sensitive queries.
+17. Call Ollama only when the earlier layers do not finish the job.
+18. Run output guardrail checks.
+19. Store assistant response, update session context, and trigger speech output.
+
+### 6.3 Why This Is The Correct Shape
+
+This runtime path is strong because it follows a good production rule:
+
+- use fixed business logic for fixed business behavior
+- use retrieval for company knowledge
+- use LLM for reasoning, phrasing, or last-mile fallback
+
+That keeps the system faster, cheaper, and easier to debug.
+
+### 6.4 Employee Visit / Contact Workflow
+
+The kiosk has a dedicated guided visit flow in `app/services/visit_flow.py`.
+
+```mermaid
+flowchart TD
+    A[Visitor says they want to meet someone] --> B[Resolve employee name or department]
+    B --> C[Confirm employee]
+    C --> D[Ask whether visitor has appointment]
+    D --> E[Collect visitor data]
+    E --> F[Name]
+    E --> G[Phone]
+    E --> H[Company]
+    E --> I[Purpose]
+    F --> J[Create contact request]
+    G --> J
+    H --> J
+    I --> J
+    J --> K[Send WhatsApp notification]
+    K --> L{Delivery status}
+    L -- Sent --> M[Waiting response message]
+    L -- Queued --> N[Retry queue]
+    L -- Failed --> O[Manual receptionist fallback]
+```
+
+The contact action layer in `app/services/contact_action.py` also:
+
+- logs contact attempts
+- saves visit requests
+- builds employee-facing WhatsApp message content
+- queues retry jobs if delivery is not immediately successful
+
+### 6.5 Knowledge Ingestion Pipeline
+
+This is the separate knowledge pipeline that supports RAG-style behavior:
+
+```mermaid
+flowchart TD
+    A[Admin uploads PDF / DOCX / TXT] --> B[extract_text]
+    B --> C[chunk_text]
+    C --> D[Store document metadata]
+    D --> E[Store chunks]
+    E --> F[Rebuild BM25 index]
+    E --> G[Optional embedding generation]
+    G --> H[Store vectors in PostgreSQL / pgvector]
+    F --> I[Knowledge ready]
+    H --> I
+```
+
+In this codebase:
+
+- document parsing lives in `app/services/chunker.py`
+- chunk and document persistence lives in `app/services/db.py`
+- lexical search and FAQ shortcut logic live in `app/services/knowledge.py`
+- vector retrieval lives in `app/services/retrieval.py` plus `app/services/embedding.py`
+
+### 6.6 Admin and Operations Workflow
+
+Admin workflow is not an afterthought. The repo already includes:
+
+- login flow through `POST /admin/auth/login`
+- bearer token verification through `GET /admin/auth/verify`
+- dashboard overview
+- runtime analytics
+- visitor logs
+- employee directory management
+- face registry and retraining
+- document management and preview
+- service status panel
+- WhatsApp retry controls
+- operational control actions such as cache clear or knowledge reload
+
+That is exactly the kind of operational layer a real kiosk system needs.
 
 ---
 
-## CATATAN DEVELOPER
+## 7. Service Architecture
 
-### Cara Menjalankan Server
-```powershell
-cd C:\laragon\www\VR
-.venv\Scripts\Activate.ps1
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-```
+| Layer | File | Role |
+|---|---|---|
+| API | `app/main.py` | Route entrypoint for kiosk, admin, vision, session, and knowledge endpoints |
+| Auth | `app/auth.py` | Admin token signing and verification |
+| Orchestrator | `app/orchestrator.py` | Central runtime coordinator |
+| State machine | `app/state_machine.py` | Kiosk lifecycle control |
+| Intent | `app/services/intent.py` | Fast intent classification before expensive steps |
+| Query routing | `app/services/query_routing.py` | Clarification, follow-up resolution, direct-knowledge decision |
+| Memory | `app/services/memory.py` | Session topic/entity memory and turn pruning |
+| Fast path | `app/services/fast_path.py` | Shortcut routing and cache layers |
+| Knowledge | `app/services/knowledge.py` | BM25 index, FAQ matching, scope analysis |
+| Retrieval | `app/services/retrieval.py` | Hybrid BM25/vector retrieval with cache |
+| Embedding | `app/services/embedding.py` | Embedding calls to Ollama |
+| LLM | `app/services/llm.py` | Ollama response generation and deterministic fallbacks |
+| STT | `app/services/stt.py` | Text pass-through today, audio transcription path ready |
+| TTS | `app/services/tts.py` | Backend TTS interface, currently returning browser-first output path |
+| Face | `app/services/face.py` | Detection, registry, training, recognition |
+| Contact action | `app/services/contact_action.py` | Employee notification and wait-state response |
+| Visit flow | `app/services/visit_flow.py` | Stateful guided visitor intake |
+| WhatsApp | `app/services/wa.py` | Outbound notification client |
+| Retry queue | `app/services/whatsapp_retry.py` | Deferred notification retry |
+| Persistence | `app/services/db.py` | Sessions, messages, docs, chunks, embeddings, logs, employees |
+| Cache | `app/services/cache.py` | Redis-backed cache abstraction |
+| Observability | `app/services/observability.py` | Runtime metrics and event counters |
+| Frontend | `app/static/ui.html` | Kiosk UI, browser speech synthesis, browser speech recognition |
+| Admin UI | `app/static/admin.html`, `app/static/admin-login.html` | Monitoring and administration |
 
-### Cek Status Semua Service
-```powershell
-Invoke-RestMethod "http://localhost:8000/system/health" | ConvertTo-Json -Depth 5
-```
+---
 
-### Akses UI Kiosk
-```
-http://localhost:8000/ui
-```
+## 8. Core API Surface
 
-### Akses Dokumentasi API (Swagger)
-```
-http://localhost:8000/docs
-```
+### 8.1 Kiosk Runtime
 
-### Urutan Prioritas Pengembangan Selanjutnya
-1. **Admin Authentication** — kebutuhan keamanan mendasar sebelum deploy
-2. **Visitor Log UI** — tampilkan histori di admin panel
-3. **WhatsApp Integration** — fitur utama yang belum bisa dipakai
-4. **Real Whisper STT** — untuk kiosk tanpa keyboard
-5. **Face Recognition** — identifikasi tamu yang sudah dikenal
+- `GET /`
+- `GET /ui`
+- `POST /session/start`
+- `POST /conversation/input`
+- `POST /session/end`
+- `GET /session/{session_id}`
+- `GET /session/{session_id}/messages`
 
+### 8.2 Vision and Presence
 
+- `POST /vision/detect-face`
+- `POST /vision/proximity-detect`
+- `POST /vision/proximity-detect-auto`
+- `POST /vision/camera-presence`
 
+### 8.3 System Health and Control
 
+- `GET /system/health`
+- `GET /system/status`
+- `POST /system/reset`
 
+### 8.4 Admin Auth and Dashboard
+
+- `GET /admin`
+- `GET /admin/login`
+- `POST /admin/auth/login`
+- `GET /admin/auth/verify`
+- `GET /admin/dashboard/overview`
+- `GET /admin/analytics/runtime`
+- `GET /admin/visitor-logs`
+- `GET /admin/services/status`
+- `POST /admin/control/{action}`
+
+### 8.5 Admin Data Management
+
+- documents: upload, list, preview, delete, import-local
+- faces: register, list, rename, delete, retrain, model-status
+- employees: list, create, update, delete
+- visit requests and call logs
+- admin settings and WhatsApp retry actions
+- `POST /knowledge/search`
+
+---
+
+## 9. Current Status
+
+### Implemented Well
+
+- layered orchestration instead of a single LLM loop
+- explicit kiosk state machine
+- guided employee visit workflow
+- hybrid retrieval architecture
+- admin authentication
+- visitor logs and dashboard endpoints
+- face registry and recognition pipeline
+- operational service status and analytics
+
+### Partial or Worth Calling Out
+
+- Browser speech synthesis is the active user-facing speech output path right now. Backend `TTSService` is still a stub interface.
+- Main conversation handling mostly receives text input today. `WhisperSTTService` can do offline file transcription, but that full browser-to-audio-upload path is not the primary route yet.
+- Live search exists, but should stay tightly scoped because this is fundamentally a local/company kiosk.
+
+### Suggested Next Priorities
+
+1. Finish the backend TTS path if server-generated audio is still a deployment requirement.
+2. Wire full offline STT capture into the main kiosk experience if browser speech recognition should be removed.
+3. Keep retrieval quality high before expanding LLM behavior.
+4. Strengthen admin observability and deployment automation for kiosk mode.
+
+---
+
+## 10. Recommended Reading Order
+
+1. `project_workflow_diagram.md` for the architecture snapshot.
+2. `WORKFLOW.md` for the implementation walkthrough.
+3. `app/orchestrator.py` for the exact runtime decision tree.
