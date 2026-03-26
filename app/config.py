@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     llm_answer_mode: str = "auto"
     conversation_llm_hard_timeout_seconds: float = 12.0
     conversation_history_limit: int = 5
+    conversation_context_memory_turns: int = 5
 
     # whisper_model: str = "small"
     whisper_model: str = "tiny"
@@ -52,6 +53,7 @@ class Settings(BaseSettings):
     knowledge_context_confidence_threshold: float = 0.45
     knowledge_retrieval_mode: str = "hybrid"
     knowledge_vector_top_k: int = 3
+    knowledge_context_max_chunks: int = 3
     knowledge_vector_min_similarity: float = 0.35
 
     fastpath_enabled: bool = True
@@ -80,6 +82,10 @@ class Settings(BaseSettings):
     whatsapp_service_url: str = "http://localhost:9000"
     whatsapp_required: bool = False
     whatsapp_deferred_enabled: bool = True
+    whatsapp_retry_enabled: bool = True
+    whatsapp_retry_max_attempts: int = 4
+    whatsapp_retry_backoff_seconds: int = 30
+    whatsapp_retry_poll_seconds: float = 5.0
 
     camera_required: bool = False
     microphone_required: bool = True
@@ -96,6 +102,12 @@ class Settings(BaseSettings):
     database_pool_min_size: int = 2
     database_pool_max_size: int = 10
     database_auto_init_schema: bool = True
+
+    # Redis cache — disabled by default; enable by setting VR_REDIS_ENABLED=true
+    redis_enabled: bool = False
+    redis_url: str = "redis://localhost:6379/0"
+    redis_default_ttl_seconds: int = 300
+    redis_max_in_process: int = 512
 
     model_config = SettingsConfigDict(
         env_prefix="VR_",

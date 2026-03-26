@@ -160,6 +160,7 @@ uvicorn app.main:app --reload
   - `VR_KNOWLEDGE_BM25_MIN_SCORE=2.0`
   - `VR_KNOWLEDGE_INTENT_CONFIDENCE_THRESHOLD=0.6`
   - `VR_KNOWLEDGE_CONTEXT_CONFIDENCE_THRESHOLD=0.45`
+  - `VR_KNOWLEDGE_CONTEXT_MAX_CHUNKS=3` (batasi context yang dikirim agar stabil dan cepat)
 - Konfigurasi LLM (Ollama):
   - `VR_OLLAMA_MODEL=llama3.2:3b`
   - `VR_LLM_TEMPERATURE=0.2`
@@ -167,6 +168,7 @@ uvicorn app.main:app --reload
   - `VR_LLM_NUM_CTX=2048`
   - `VR_LLM_ANSWER_MODE=auto` (disarankan untuk respons lebih cepat & fallback aman)
   - `VR_CONVERSATION_LLM_HARD_TIMEOUT_SECONDS=12` (batas keras agar UI tidak menunggu terlalu lama)
+  - `VR_CONVERSATION_CONTEXT_MEMORY_TURNS=5` (memory follow-up expire otomatis setelah 3-5 turn)
   - `VR_LIVE_SEARCH_ENABLED=false` (default untuk menjaga jawaban tetap grounded ke knowledge internal)
 - Konfigurasi TTS (Coqui XTTS v2):
   - `VR_TTS_PRIMARY_ENGINE=coqui_xtts`

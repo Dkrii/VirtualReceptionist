@@ -953,6 +953,23 @@
       transition: opacity .15s ease;
     }
 
+    .chat-test-btn {
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(30, 41, 59, 0.86);
+      color: #cbd5e1;
+      cursor: pointer;
+      padding: 0 10px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      transition: background .15s ease;
+    }
+
+    .chat-test-btn:hover {
+      background: rgba(51, 65, 85, 0.9);
+    }
+
     .admin-overlay {
       inset: 0;
       background: rgba(2, 6, 23, 0.6);
@@ -1456,6 +1473,7 @@
         <img class="brand-logo" src="/static/avatar/logo.png" alt="Logo PT Akebono" draggable="false" />
       </div>
       <div class="top-actions">
+        <button class="chat-toggle" id="chatToggle">💬 Tes Chat</button>
         <button class="admin-toggle" id="adminToggle">⚙️ Panel Admin</button>
       </div>
     </div>
@@ -1553,6 +1571,7 @@
         </div>
         <div class="chat-body">
           <textarea id="chatInput" class="chat-input" placeholder="Ketik pesan..."></textarea>
+          <button class="chat-test-btn" id="chatQuickTest" title="Kirim pertanyaan test">Tes</button>
           <button class="chat-send" id="chatSend">➤</button>
         </div>
       </div>
@@ -3054,6 +3073,16 @@
       showChatTyping();
       await sendUserText(text);
     });
+
+    const chatQuickTestBtn = $("chatQuickTest");
+    if (chatQuickTestBtn) {
+      chatQuickTestBtn.addEventListener("click", async () => {
+        const testText = "Ruang HR di mana?";
+        addChatMsg("user", testText);
+        showChatTyping();
+        await sendUserText(testText);
+      });
+    }
 
     chatInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {

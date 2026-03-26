@@ -171,11 +171,11 @@ class OllamaLLMService:
         system_prompt = (
             "You are a helpful virtual receptionist. "
             "Answer company related questions using the provided knowledge. "
-            "If the question is general, answer normally. "
+            "If the question is general, answer in 1-2 short and friendly sentences. "
             "Use previous conversation context when needed. "
             "Reply in the user's language. "
             "Return valid JSON only (no markdown): "
-            "{\"response\":\"...\",\"intent\":\"request_contact_employee|request_general_info|end_session\",\"target_employee\":\"...\"|null}"
+            "{\"response\":\"...\",\"intent\":\"request_contact_employee|request_general_info|follow_up_location|end_session\",\"target_employee\":\"...\"|null}"
         )
         messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
         if knowledge_context:
@@ -396,6 +396,8 @@ class OllamaLLMService:
         raw_intent = str(data.get("intent", "")).strip().lower()
         if raw_intent == IntentType.REQUEST_CONTACT_EMPLOYEE.value:
             intent = IntentType.REQUEST_CONTACT_EMPLOYEE
+        elif raw_intent == IntentType.FOLLOW_UP_LOCATION.value:
+            intent = IntentType.FOLLOW_UP_LOCATION
         elif raw_intent == IntentType.END_SESSION.value:
             intent = IntentType.END_SESSION
         else:

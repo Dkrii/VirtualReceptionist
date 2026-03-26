@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import asyncio
 import logging
@@ -7,11 +7,16 @@ import shutil
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
+from uuid import uuid4
 
 from app.config import Settings
 from app.models import (
     AdminSettingsOut,
     AdminSettingsUpdate,
+    AdminPlaygroundQueryOut,
+    AdminPlaygroundRetrievalItem,
+    AnalyticsCountOut,
     BootResponse,
     CameraPresenceResponse,
     ControlActionOut,
@@ -31,6 +36,8 @@ from app.models import (
     KioskState,
     ProximityDetectResponse,
     Role,
+    RuntimeAnalyticsEventOut,
+    RuntimeAnalyticsOut,
     ServiceStatusOut,
     ServiceStatusPanelOut,
     SessionSummary,
@@ -38,18 +45,28 @@ from app.models import (
     VisitRequestOut,
     VisitorLogListOut,
     VisitorLogOut,
+    WhatsAppRetryStatusOut,
 )
+from app.services.cache import RedisCacheService
+from app.services.contact_action import ContactActionService, ContactEmployeeRequest
 from app.services.db import DatabaseService, InMemoryDatabaseService, PostgresDatabaseService, utc_now
 from app.services.embedding import OllamaEmbeddingService
 from app.services.face import FaceRecognitionService
 from app.services.fast_path import FastPathService
 from app.services.guardrail import SafetyGuard
+from app.services.intent import IntentCategory, IntentClassification, IntentClassifierService
 from app.services.knowledge import KnowledgeBaseService
 from app.services.live_search import LiveSearchService
 from app.services.llm import OllamaLLMService
+from app.services.memory import ConversationMemoryManager
+from app.services.observability import RuntimeObservabilityService
+from app.services.query_routing import QueryAnalysis, QueryRoutingService
+from app.services.retrieval import KnowledgeRetrievalService
 from app.services.stt import WhisperSTTService
 from app.services.tts import TTSService
+from app.services.visit_flow import EmployeeVisitFlowService
 from app.services.wa import WhatsAppService
+from app.services.whatsapp_retry import WhatsAppRetryQueueService
 from app.state_machine import KioskStateMachine
 
 logger = logging.getLogger(__name__)
@@ -85,11 +102,47 @@ class VirtualReceptionistOrchestrator:
         "mana",
         "kapan",
         "bagaimana",
+        "utama",
+        "perusahaan",
+        "company",
+        "kantor",
+        "lokasi",
+        "dekat",
+        "gedung",
+        "pt",
+        "abi",
+        "akebono",
+    }
+    QUERY_CANONICAL_MAP = {
+        "mushola": "musala",
+        "musolla": "musala",
+        "musholla": "musala",
+        "musolah": "musala",
+        "wc": "toilet",
+        "restroom": "toilet",
+        "kamar": "toilet",
+        "kecil": "toilet",
+        "produksi": "produk",
+        "diproduksi": "produk",
+        "memproduksi": "produk",
+        "produknya": "produk",
     }
     FOLLOWUP_MARKERS = {
         "disebelah mana",
         "di sebelah mana",
         "sebelah mana",
+        "dekat mana",
+        "deket mana",
+        "di mana itu",
+        "dimana itu",
+        "yang mana",
+        "yang tadi",
+        "yang barusan",
+        "maksudnya yang mana",
+        "yang itu",
+        "itu yang mana",
+        "arahnya ke mana",
+        "arahnya kemana",
         "yang dekat",
         "yang di",
         "yang lantai",
@@ -100,6 +153,46 @@ class VirtualReceptionistOrchestrator:
         "arahnya",
         "dekat lift",
         "dekat pintu",
+    }
+    FOLLOWUP_LOCATION_SINGLETONS = {
+        "mana",
+        "dimana",
+        "di mana",
+        "dekat mana",
+        "deket mana",
+        "sebelah mana",
+        "yang mana",
+    }
+    ELABORATION_FOLLOWUP_MARKERS = {
+        "jelaskan",
+        "ya jelaskan",
+        "iyaa jelaskan",
+        "iya jelaskan",
+        "oke jelaskan",
+        "ok jelaskan",
+        "lanjut",
+        "lanjutkan",
+        "coba jelaskan",
+        "bisa dijelaskan",
+        "tolong jelaskan",
+        "boleh jelaskan",
+        "ya",
+        "iya",
+        "iyaa",
+        "oke",
+        "ok",
+        "sip",
+    }
+    FOLLOWUP_COMPARATIVE_MARKERS = {
+        "dekat mana",
+        "deket mana",
+        "sebelah mana",
+        "yang mana",
+        "mana yang",
+        "lebih dekat",
+        "lebih deket",
+        "paling dekat",
+        "terdekat",
     }
     LOCATION_HINTS = {
         "lantai",
@@ -112,6 +205,15 @@ class VirtualReceptionistOrchestrator:
         "gedung",
         "sayap",
         "area",
+    }
+    REWRITE_ENTITY_BLACKLIST = {
+        "tamu",
+        "visitor",
+        "perusahaan",
+        "company",
+        "kantor",
+        "pt",
+        "abi",
     }
     COMPANY_INTENTS = {
         "facility_location",
@@ -189,6 +291,55 @@ class VirtualReceptionistOrchestrator:
             deferred_enabled=settings.whatsapp_deferred_enabled,
         )
 
+        # ── New service layer (PERBAIKAN.md Priority 1) ──────────────────────
+        self.intent_classifier = IntentClassifierService()
+        self.memory = ConversationMemoryManager(
+            memory_turns=int(getattr(settings, "conversation_context_memory_turns", 5))
+        )
+        self.cache = RedisCacheService(
+            url=settings.redis_url,
+            enabled=settings.redis_enabled,
+            default_ttl=settings.redis_default_ttl_seconds,
+            max_in_process=settings.redis_max_in_process,
+        )
+        self.observability = RuntimeObservabilityService()
+        self.wa_retry = WhatsAppRetryQueueService(
+            wa=self.wa,
+            db=self.db,
+            enabled=settings.whatsapp_retry_enabled,
+            max_attempts=settings.whatsapp_retry_max_attempts,
+            base_backoff_seconds=settings.whatsapp_retry_backoff_seconds,
+            poll_interval_seconds=settings.whatsapp_retry_poll_seconds,
+            observer=self.observability,
+        )
+        self.visit_flow = EmployeeVisitFlowService(db=self.db)
+        self.contact_actions = ContactActionService(
+            company_name=settings.company_name,
+            wa=self.wa,
+            db=self.db,
+            retry_queue=self.wa_retry,
+            observer=self.observability,
+        )
+        self.query_router = QueryRoutingService(
+            knowledge=self.knowledge,
+            intent_classifier=self.intent_classifier,
+            memory=self.memory,
+            knowledge_intent_confidence_threshold=settings.knowledge_intent_confidence_threshold,
+            company_intents=set(self.COMPANY_INTENTS),
+        )
+        self.retrieval = KnowledgeRetrievalService(
+            settings=settings,
+            knowledge=self.knowledge,
+            embedding=self.embedding,
+            db=self.db,
+            cache=self.cache,
+            fast_path=self.fast_path,
+            is_followup_query=self.query_router.is_followup_query,
+            logger=logger,
+            observer=self.observability,
+        )
+        # ─────────────────────────────────────────────────────────────────────
+
         self.fallback_mode = False
         self.active_session_id: str | None = None
         self._busy_sessions: set[str] = set()
@@ -209,8 +360,6 @@ class VirtualReceptionistOrchestrator:
             settings.greeting_recognized_template or self.RECOGNIZED_GREETING_TEMPLATE
         ).strip()
         self.system_language: str = (settings.system_language or "id-ID").strip()
-        self._visit_flows: dict[str, dict[str, str | None]] = {}
-        self._session_contexts: dict[str, dict[str, str]] = {}
 
     def _is_greeting_locked(self) -> bool:
         if self._last_greeting_at is None:
@@ -262,33 +411,169 @@ class VirtualReceptionistOrchestrator:
         tokens = [tok.strip() for tok in cleaned.split() if tok.strip()]
         result: set[str] = set()
         for token in tokens:
-            if len(token) <= 2:
+            canonical = cls.QUERY_CANONICAL_MAP.get(token, token)
+            if len(canonical) <= 2:
                 continue
-            if token in cls.QUERY_FILLER_WORDS or token in cls.QUERY_STOPWORDS:
+            if canonical in cls.QUERY_FILLER_WORDS or canonical in cls.QUERY_STOPWORDS:
                 continue
-            result.add(token)
+            result.add(canonical)
         return result
 
-    def _get_session_context(self, session_id: str) -> dict[str, str]:
-        ctx = self._session_contexts.get(session_id)
-        if ctx is None:
-            ctx = {}
-            self._session_contexts[session_id] = ctx
-        return ctx
+    def _get_session_context(self, session_id: str) -> dict[str, Any]:
+        return self.memory.get_context_dict(session_id)
+
+    def _context_memory_turns(self) -> int:
+        configured = int(getattr(self.settings, "conversation_context_memory_turns", 5))
+        return max(3, min(5, configured))
+
+    def _advance_session_turn(self, session_id: str) -> int:
+        return self.memory.advance_turn(session_id)
+
+    def _prune_session_context(self, session_id: str, current_turn: int) -> None:
+        self.memory.prune_old_context(session_id, current_turn)
 
     def _clear_session_context(self, session_id: str) -> None:
-        self._session_contexts.pop(session_id, None)
+        self.memory.clear_context(session_id)
 
     def _is_followup_query(self, text: str) -> bool:
         lowered = (text or "").lower().strip()
         if not lowered:
             return False
+        if lowered in self.FOLLOWUP_LOCATION_SINGLETONS:
+            return True
         if any(marker in lowered for marker in self.FOLLOWUP_MARKERS):
             return True
         tokens = lowered.split()
         if len(tokens) <= 3 and any(tok in self.LOCATION_HINTS for tok in tokens):
             return True
         return False
+
+    def _is_elaboration_followup(self, text: str) -> bool:
+        lowered = (text or "").lower().strip()
+        if not lowered:
+            return False
+        if lowered in self.ELABORATION_FOLLOWUP_MARKERS:
+            return True
+        if re.fullmatch(r"y+a+", lowered) or re.fullmatch(r"i+y+a+", lowered):
+            return True
+        if re.match(r"^(?:y+a+|i+y+a+)(?:\s+dong)?\s+jelas(?:kan|in)?\b", lowered):
+            return True
+        return False
+
+    @staticmethod
+    def _dedupe_entities(entities: list[str]) -> list[str]:
+        unique: list[str] = []
+        seen: set[str] = set()
+        for entity in entities:
+            normalized = entity.strip().lower()
+            if not normalized or normalized in seen:
+                continue
+            seen.add(normalized)
+            unique.append(normalized)
+        return unique
+
+    def _get_context_entities(self, context: dict[str, Any]) -> list[str]:
+        raw = context.get("entities")
+        if isinstance(raw, list):
+            return self._dedupe_entities([str(item) for item in raw])
+
+        legacy_entity = str(context.get("entity") or "").strip().lower()
+        return [legacy_entity] if legacy_entity else []
+
+    @staticmethod
+    def _join_entities_for_prompt(entities: list[str]) -> str:
+        cleaned = [entity.strip() for entity in entities if entity.strip()]
+        if not cleaned:
+            return ""
+        if len(cleaned) == 1:
+            return cleaned[0]
+        if len(cleaned) == 2:
+            return f"{cleaned[0]} dan {cleaned[1]}"
+        return f"{', '.join(cleaned[:-1])}, dan {cleaned[-1]}"
+
+    def _is_comparative_followup(self, text: str) -> bool:
+        lowered = (text or "").lower().strip()
+        if not lowered:
+            return False
+        return any(marker in lowered for marker in self.FOLLOWUP_COMPARATIVE_MARKERS)
+
+    def _resolve_follow_up_location(
+        self,
+        session_id: str,
+        query_text: str,
+    ) -> tuple[str, str | None, bool]:
+        return self.query_router.resolve_follow_up_location(session_id, query_text)
+
+    @staticmethod
+    def _is_ambiguous_query(text: str) -> bool:
+        normalized = re.sub(r"\s+", " ", (text or "").lower()).strip()
+        if not normalized:
+            return True
+
+        generic_singletons = {
+            "apa",
+            "gimana",
+            "bagaimana",
+            "jelaskan",
+            "info",
+            "informasi",
+            "bantu",
+            "tolong",
+        }
+        generic_phrases = {
+            "mau tanya",
+            "ingin tanya",
+            "mohon info",
+            "bisa bantu",
+            "tanya dong",
+        }
+
+        tokens = normalized.split()
+        if len(tokens) == 1 and tokens[0] in generic_singletons:
+            return True
+        if normalized in generic_phrases:
+            return True
+        return False
+
+    @staticmethod
+    def _classifier_topic(classification: IntentClassification) -> str | None:
+        category = classification.category
+        if category == IntentCategory.ASK_DIRECTION:
+            return "facility_location"
+        if category in {IntentCategory.CONTACT_EMPLOYEE, IntentCategory.MEET_EMPLOYEE}:
+            return "employee_search"
+        return None
+
+    @staticmethod
+    def _is_classifier_company_query(classification: IntentClassification) -> bool:
+        return classification.category in {
+            IntentCategory.ASK_INFORMATION,
+            IntentCategory.ASK_DIRECTION,
+            IntentCategory.CONTACT_EMPLOYEE,
+            IntentCategory.MEET_EMPLOYEE,
+            IntentCategory.COMPLAINT,
+        }
+
+    def _intent_shortcut_output(self, classification: IntentClassification) -> IntentOutput | None:
+        return self.query_router.intent_shortcut_output(classification)
+
+    def _analyze_query_routing(
+        self,
+        *,
+        session_id: str,
+        user_text: str,
+        query_text: str,
+        force_llm: bool,
+        intent_classification: IntentClassification | None = None,
+    ) -> QueryAnalysis:
+        return self.query_router.analyze(
+            session_id=session_id,
+            user_text=user_text,
+            query_text=query_text,
+            force_llm=force_llm,
+            needs_live_search=self._needs_live_search,
+            intent_classification=intent_classification,
+        )
 
     def _has_location_hint(self, text: str) -> bool:
         lowered = (text or "").lower()
@@ -314,32 +599,154 @@ class VirtualReceptionistOrchestrator:
         return None
 
     def _resolve_query_with_context(self, session_id: str, query_text: str) -> str:
+        return self.query_router.resolve_query_with_context(session_id, query_text)
+
+    def _rewrite_query_for_retrieval(self, query_text: str) -> str:
         cleaned = (query_text or "").strip()
         if not cleaned:
             return cleaned
-        context = self._get_session_context(session_id)
-        has_entity = self.knowledge.has_entity_hint(cleaned)
-        if not has_entity and self._is_followup_query(cleaned):
-            entity = context.get("entity")
-            if entity:
-                resolved = entity
-                if context.get("location") and not self._has_location_hint(cleaned):
-                    resolved = f"{resolved} di {context['location']}"
-                return f"{resolved} {cleaned}".strip()
+        if self.knowledge.has_entity_hint(cleaned):
+            return cleaned
+        if not self._is_followup_query(cleaned):
+            return cleaned
+
+        candidate_rows = self.knowledge.search_chunks(cleaned, top_k=1)
+        if not candidate_rows:
+            return cleaned
+
+        candidate_content = str(candidate_rows[0][2] or "")
+        inferred_entity = self.knowledge.extract_primary_entity(candidate_content)
+        if not inferred_entity:
+            return cleaned
+
+        entity = inferred_entity.strip().lower()
+        if not entity or entity in self.REWRITE_ENTITY_BLACKLIST:
+            return cleaned
+
+        return f"{entity} {cleaned}".strip()
+
+    def _build_knowledge_search_cache_key(self, query_text: str, top_k: int, mode: str) -> str:
+        normalized = self.fast_path.normalize(query_text) or re.sub(r"\s+", " ", query_text.lower()).strip()
+        payload = f"{mode}:{top_k}:{normalized}"
+        digest = hashlib.sha1(payload.encode("utf-8")).hexdigest()
+        return f"knowledge:search:{digest}"
+
+    @staticmethod
+    def _serialize_retrieval_rows(
+        rows: list[tuple[int, str, str, float, str]],
+    ) -> list[dict[str, object]]:
+        return [
+            {
+                "chunk_id": int(chunk_id),
+                "doc_name": str(doc_name),
+                "content": str(content),
+                "score": float(score),
+                "method": str(method),
+            }
+            for chunk_id, doc_name, content, score, method in rows
+        ]
+
+    @staticmethod
+    def _deserialize_retrieval_rows(payload: Any) -> list[tuple[int, str, str, float, str]]:
+        if not isinstance(payload, list):
+            return []
+        rows: list[tuple[int, str, str, float, str]] = []
+        for item in payload:
+            if isinstance(item, dict):
+                try:
+                    rows.append(
+                        (
+                            int(item.get("chunk_id", 0)),
+                            str(item.get("doc_name", "")),
+                            str(item.get("content", "")),
+                            float(item.get("score", 0.0)),
+                            str(item.get("method", "bm25")),
+                        )
+                    )
+                except (TypeError, ValueError):
+                    continue
+                continue
+            if isinstance(item, (list, tuple)) and len(item) >= 5:
+                try:
+                    rows.append(
+                        (
+                            int(item[0]),
+                            str(item[1]),
+                            str(item[2]),
+                            float(item[3]),
+                            str(item[4]),
+                        )
+                    )
+                except (TypeError, ValueError):
+                    continue
+        return rows
+
+    @staticmethod
+    def _expand_retrieval_query(query_text: str, intent_name: str | None) -> str:
+        cleaned = (query_text or "").strip()
+        if not cleaned:
+            return cleaned
+        lowered = cleaned.lower()
+        if intent_name == "profile" and "profil" in lowered:
+            return "profil perusahaan bergerak di bidang apa visi misi produk utama"
         return cleaned
 
-    def _update_session_context(self, session_id: str, query_text: str, response_text: str | None = None) -> None:
-        context = self._get_session_context(session_id)
-        entity = self.knowledge.extract_primary_entity(query_text)
-        if entity:
-            context["entity"] = entity
+    def _profile_overview_shortcut(self, query_text: str, intent_name: str | None) -> str | None:
+        if intent_name != "profile":
+            return None
+        lowered = (query_text or "").lower().strip()
+        if "profil" not in lowered:
+            return None
+
+        specific_markers = (
+            "misi",
+            "visi",
+            "produk",
+            "sejarah",
+            "berdiri",
+            "pelanggan",
+            "sertifikasi",
+        )
+        if any(marker in lowered for marker in specific_markers):
+            return None
+
+        return (
+            f"{self.settings.company_name} bergerak di bidang manufaktur komponen sistem pengereman otomotif. "
+            "Jika Anda ingin, saya bisa jelaskan lebih detail tentang produk, visi-misi, atau prosedur kunjungan."
+        )
+
+    def _update_session_context(
+        self,
+        session_id: str,
+        query_text: str,
+        response_text: str | None = None,
+        intent: IntentType | None = None,
+        current_turn: int | None = None,
+        topic: str | None = None,
+    ) -> None:
+        merged_entities: list[str] = []
+        merged_entities.extend(self.knowledge.extract_entities(query_text))
+        if response_text:
+            merged_entities.extend(self.knowledge.extract_entities(response_text))
+        merged_entities.extend(self.memory.get_entities(session_id))
+
+        entities = self._dedupe_entities(merged_entities)
         location_from_query = self._extract_location_from_text(query_text)
-        if location_from_query:
-            context["location"] = location_from_query
+        resolved_location = location_from_query
         if response_text:
             location_from_response = self._extract_location_from_text(response_text)
             if location_from_response:
-                context["location"] = location_from_response
+                resolved_location = location_from_response
+
+        turn_index = current_turn if current_turn is not None else self.memory.get_turn_index(session_id)
+        self.memory.update_context(
+            session_id,
+            new_entities=entities[:5] if entities else None,
+            location=resolved_location,
+            last_intent=intent.value if intent is not None and intent != IntentType.NONE else None,
+            last_topic=str(topic).strip().lower() if topic else None,
+            current_turn=turn_index,
+        )
 
     def _is_retrieval_relevant(
         self,
@@ -350,7 +757,10 @@ class VirtualReceptionistOrchestrator:
         score_value = float(score)
         source_name = str(source).lower().strip()
 
-        if source_name == "vector":
+        if "+" in source_name or source_name in {"hybrid", "rrf"}:
+            if score_value <= 0.0:
+                return False
+        elif source_name == "vector":
             min_score = max(float(self.settings.knowledge_vector_min_similarity), 0.42)
             if score_value < min_score:
                 return False
@@ -400,11 +810,20 @@ class VirtualReceptionistOrchestrator:
         )
 
     async def boot(self) -> BootResponse:
+        # Connect cache (non-blocking — falls back gracefully if Redis unavailable)
+        try:
+            await self.cache.connect()
+        except Exception as exc:
+            logger.warning("cache_connect_error detail=%s", exc)
         try:
             await self.db.init()
         except Exception:
             # Health report below will expose actual DB error detail.
             pass
+        try:
+            await self.wa_retry.start()
+        except Exception as exc:
+            logger.warning("wa_retry_start_error detail=%s", exc)
         # Load document chunks and build BM25 index
         await self._reload_knowledge_chunks()
         await self._reload_face_model()
@@ -462,8 +881,14 @@ class VirtualReceptionistOrchestrator:
         if self._watchdog_task is not None:
             self._watchdog_task.cancel()
             self._watchdog_task = None
+        await self.wa_retry.stop()
         self.face.shutdown()
         await self.db.close()
+        # Close Redis connection and clear in-memory caches
+        try:
+            await self.cache.close()
+        except Exception:
+            pass
 
     async def reload_knowledge_chunks(self) -> int:
         """Public method: reload BM25 index from DB. Call after upload/delete."""
@@ -473,7 +898,11 @@ class VirtualReceptionistOrchestrator:
         try:
             chunks = await self.db.get_all_chunks()
             self.knowledge.load_chunks(chunks)
-            self.fast_path.clear_retrieval_cache()
+            # Clear every fast-path layer so new/removed knowledge is reflected
+            # immediately in kiosk replies and admin playground output.
+            self.fast_path.clear_all()
+            self.llm.clear_cache()
+            await self.retrieval.clear_search_cache()
             return len(chunks)
         except Exception:
             # DB may not be ready yet; ignore â€” chunks will stay empty
@@ -525,144 +954,105 @@ class VirtualReceptionistOrchestrator:
             logger.info("embedding_backfill_done indexed=%s", indexed)
 
     async def search_knowledge(self, query: str, top_k: int = 3) -> list[tuple[int, str, str, float, str]]:
-        mode = (self.settings.knowledge_retrieval_mode or "hybrid").strip().lower()
-        bounded_top_k = max(1, top_k)
-
-        # Fast path: BM25 is CPU-local and much faster than remote embedding calls.
-        # Use BM25 first for hybrid mode and short user queries.
-        if mode in {"bm25", "hybrid"}:
-            bm25_rows = self.knowledge.search_chunks(query, top_k=bounded_top_k)
-            if bm25_rows:
-                return [(r[0], r[1], r[2], float(r[3]), "bm25") for r in bm25_rows]
-
-        if mode in {"vector", "hybrid"} and self.settings.embedding_enabled:
-            try:
-                query_vector = await asyncio.wait_for(
-                    self.embedding.embed_text(query),
-                    timeout=min(4.0, float(self.settings.embedding_timeout_seconds)),
-                )
-                if query_vector:
-                    vector_rows = await asyncio.wait_for(
-                        self.db.search_chunks_by_embedding(query_vector, top_k=bounded_top_k),
-                        timeout=3.0,
-                    )
-                    min_similarity = float(self.settings.knowledge_vector_min_similarity)
-                    vector_rows = [row for row in vector_rows if float(row[3]) >= min_similarity]
-                    if vector_rows:
-                        return [(r[0], r[1], r[2], float(r[3]), "vector") for r in vector_rows]
-            except Exception as exc:
-                logger.warning("vector_retrieval_failed detail=%s", exc)
-
-        bm25_rows = self.knowledge.search_chunks(query, top_k=bounded_top_k)
-        return [(r[0], r[1], r[2], float(r[3]), "bm25") for r in bm25_rows]
+        return await self.retrieval.search(query, top_k=top_k)
 
     async def build_knowledge_context(
         self,
         session_id: str,
         user_text: str,
     ) -> tuple[str | None, list[tuple[int, str, str, float, str]]]:
-        normalized_query = self.fast_path.normalize(user_text)
-        if self.settings.fastpath_enabled and normalized_query:
-            retrieval_cached = self.fast_path.get_retrieval(normalized_query)
-            if retrieval_cached is not None:
-                logger.info(
-                    "rag_retrieval session_id=%s method=%s hits=%s",
-                    session_id,
-                    "cache",
-                    len(retrieval_cached.rows),
-                )
-                if retrieval_cached.context:
-                    logger.info("rag_context session_id=%s chars=%s", session_id, len(retrieval_cached.context))
-                return retrieval_cached.context, retrieval_cached.rows
-
-        retrieval_rows = await self.search_knowledge(user_text, top_k=self.settings.knowledge_vector_top_k)
-        if retrieval_rows:
-            top_score = float(retrieval_rows[0][3])
-            method = retrieval_rows[0][4]
-            logger.info(
-                "rag_retrieval session_id=%s method=%s hits=%s top_score=%.4f",
-                session_id,
-                method,
-                len(retrieval_rows),
-                top_score,
-            )
-            lines = ["[Dari knowledge base]"]
-            for _, doc_name, content, score, source in retrieval_rows[:3]:
-                snippet = content.strip()
-                if len(snippet) > 550:
-                    snippet = snippet[:550].rstrip() + " ..."
-                lines.append(f"- [{doc_name}] ({source}:{score:.4f}) {snippet}")
-            context = "\n".join(lines)
-            logger.info("rag_context session_id=%s chars=%s", session_id, len(context))
-            if self.settings.fastpath_enabled and normalized_query:
-                self.fast_path.set_retrieval(
-                    key=normalized_query,
-                    context=context,
-                    rows=retrieval_rows,
-                )
-            return context, retrieval_rows
-
-        fallback_ctx = self.knowledge.build_context(
-            user_text,
-            min_confidence=float(self.settings.knowledge_context_confidence_threshold),
-            include_chunks=True,
-        )
-        if fallback_ctx:
-            logger.info("rag_retrieval session_id=%s method=%s hits=%s", session_id, "bm25_fallback", 1)
-            logger.info("rag_context session_id=%s chars=%s", session_id, len(fallback_ctx))
-        else:
-            logger.info("rag_retrieval session_id=%s method=%s hits=0", session_id, "none")
-        if self.settings.fastpath_enabled and normalized_query:
-            self.fast_path.set_retrieval(
-                key=normalized_query,
-                context=fallback_ctx,
-                rows=retrieval_rows,
-            )
-        return fallback_ctx, retrieval_rows
+        return await self.retrieval.build_context(session_id, user_text)
 
     def _build_grounded_answer_from_rows(
         self,
         user_text: str,
         retrieval_rows: list[tuple[int, str, str, float, str]],
+        intent_name: str | None = None,
     ) -> str | None:
         if not retrieval_rows:
             return None
-        top_content = str(retrieval_rows[0][2] or "").strip()
-        if not top_content:
+        candidate_limit = max(2, min(5, int(getattr(self.settings, "knowledge_context_max_chunks", 3))))
+        candidate_rows: list[tuple[str, str, float]] = []
+        for _, doc_name, content, score, _source in retrieval_rows[:candidate_limit]:
+            text = str(content or "").strip()
+            if not text:
+                continue
+            candidate_rows.append((str(doc_name or ""), text, float(score)))
+        if not candidate_rows:
             return None
 
         query_keywords = self._query_keywords(user_text)
+        lowered_query = (user_text or "").lower()
+        profile_query = any(term in lowered_query for term in ("profil", "sejarah", "visi", "misi", "produk"))
 
-        qa_pairs = re.findall(
-            r"Tanya:\s*(.*?)\s*Jawab:\s*(.*?)(?=\n\s*Tanya:|\Z)",
-            top_content,
-            flags=re.IGNORECASE | re.DOTALL,
-        )
-        if qa_pairs:
-            ranked_pairs: list[tuple[float, str]] = []
+        ranked_pairs: list[tuple[float, str]] = []
+        for doc_name, content, retrieval_score in candidate_rows:
+            doc_name_lower = doc_name.lower()
+            doc_boost = 0.0
+            if intent_name == "profile" and "profil" in doc_name_lower:
+                doc_boost += 2.2
+            if intent_name == "operational_hours" and ("jam" in doc_name_lower or "kontak" in doc_name_lower):
+                doc_boost += 1.8
+            if profile_query and "profil" in doc_name_lower:
+                doc_boost += 1.6
+            qa_pairs = re.findall(
+                r"Tanya:\s*(.*?)\s*Jawab:\s*(.*?)(?=\n\s*Tanya:|\Z)",
+                content,
+                flags=re.IGNORECASE | re.DOTALL,
+            )
             for q, a in qa_pairs:
                 question = re.sub(r"\s+", " ", (q or "").strip())
+                lowered_question = question.lower()
                 answer = re.sub(r"\s+", " ", (a or "").strip())
                 if not answer:
                     continue
+
+                profile_qa_adjust = 0.0
+                if profile_query:
+                    strong_profile_terms = (
+                        "bergerak di bidang",
+                        "produk utama",
+                        "visi",
+                        "misi",
+                        "nilai budaya",
+                        "berdiri",
+                        "sejarah",
+                        "pelanggan utama",
+                    )
+                    non_profile_terms = (
+                        "dokumen",
+                        "kunjungan",
+                        "jam operasional",
+                        "parkir",
+                        "musala",
+                        "toilet",
+                        "wifi",
+                    )
+                    if any(term in lowered_question for term in strong_profile_terms):
+                        profile_qa_adjust += 1.8
+                    if any(term in lowered_question for term in non_profile_terms):
+                        profile_qa_adjust -= 1.6
+
                 if query_keywords:
                     q_overlap = len(query_keywords.intersection(self._query_keywords(question)))
                     a_overlap = len(query_keywords.intersection(self._query_keywords(answer)))
-                    score = float((q_overlap * 2) + a_overlap)
+                    score = float((q_overlap * 2) + a_overlap) + (retrieval_score * 0.25) + doc_boost + profile_qa_adjust
                     if score <= 0:
                         continue
                 else:
-                    score = 1.0
+                    score = 1.0 + (retrieval_score * 0.25) + doc_boost + profile_qa_adjust
                 ranked_pairs.append((score, answer))
-            if ranked_pairs:
-                ranked_pairs.sort(key=lambda item: item[0], reverse=True)
-                best = self._clean_grounded_sentence(ranked_pairs[0][1])
-                if best:
-                    return (best[:260].rstrip() + " ...") if len(best) > 260 else best
+        if ranked_pairs:
+            ranked_pairs.sort(key=lambda item: item[0], reverse=True)
+            best = self._clean_grounded_sentence(ranked_pairs[0][1])
+            if best:
+                deduped_best = self._dedupe_response_sentences(best)
+                return (deduped_best[:260].rstrip() + " ...") if len(deduped_best) > 260 else deduped_best
 
         sentences = [
             self._clean_grounded_sentence(re.sub(r"\s+", " ", chunk).strip())
-            for chunk in re.split(r"(?<=[.!?])\s+|\n+", top_content)
+            for _, content, _ in candidate_rows
+            for chunk in re.split(r"(?<=[.!?])\s+|\n+", content)
             if chunk and chunk.strip()
         ]
         sentences = [sentence for sentence in sentences if sentence]
@@ -671,7 +1061,7 @@ class VirtualReceptionistOrchestrator:
 
         ranked: list[tuple[float, str]] = []
         for sentence in sentences:
-            if sentence.strip().endswith("?"):
+            if sentence.strip().endswith("?") or self._looks_like_question_only(sentence):
                 continue
             sentence_keywords = self._query_keywords(sentence)
             overlap = len(query_keywords.intersection(sentence_keywords)) if query_keywords else 0
@@ -682,9 +1072,20 @@ class VirtualReceptionistOrchestrator:
             ranked.append((score, sentence))
 
         if not ranked:
-            condensed = re.sub(r"\s+", " ", top_content).strip()
-            condensed = self._clean_grounded_sentence(condensed)
-            return (condensed[:220].rstrip() + " ...") if len(condensed) > 220 else condensed
+            fallback_candidates: list[str] = []
+            for _, content, _ in candidate_rows:
+                if not content:
+                    continue
+                candidate = self._clean_grounded_sentence(re.sub(r"\s+", " ", str(content)).strip())
+                if not candidate:
+                    continue
+                if self._looks_like_question_only(candidate):
+                    continue
+                fallback_candidates.append(candidate)
+            if fallback_candidates:
+                condensed = self._dedupe_response_sentences(fallback_candidates[0])
+                return (condensed[:220].rstrip() + " ...") if len(condensed) > 220 else condensed
+            return None
 
         ranked.sort(key=lambda item: item[0], reverse=True)
         selected: list[str] = []
@@ -703,20 +1104,132 @@ class VirtualReceptionistOrchestrator:
         answer = " ".join(selected).strip() if selected else ""
         if not answer:
             return None
-        return (answer[:260].rstrip() + " ...") if len(answer) > 260 else answer
+        deduped_answer = self._dedupe_response_sentences(answer)
+        return (deduped_answer[:260].rstrip() + " ...") if len(deduped_answer) > 260 else deduped_answer
+
+    @staticmethod
+    def _dedupe_response_sentences(text: str) -> str:
+        cleaned = re.sub(r"\s+", " ", (text or "").strip())
+        if not cleaned:
+            return ""
+        parts = [segment.strip() for segment in re.split(r"(?<=[.!?])\s+", cleaned) if segment.strip()]
+        if len(parts) <= 1:
+            return cleaned
+
+        unique: list[str] = []
+        seen: set[str] = set()
+        for part in parts:
+            key = re.sub(r"[^a-z0-9]", "", part.lower())
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            unique.append(part)
+        if not unique:
+            return cleaned
+        return " ".join(unique)
+
+    @staticmethod
+    def _floor_directory_fallback(query_text: str) -> str | None:
+        lowered = (query_text or "").lower()
+        if "ruang" not in lowered and "ruangan" not in lowered:
+            return None
+        if "lantai 1" in lowered:
+            return (
+                "Untuk daftar ruangan lantai 1 secara detail, silakan konfirmasi ke resepsionis. "
+                "Jika perlu, saya bisa bantu arahkan ke area lobby untuk informasi denah terbaru."
+            )
+        if "lantai 2" in lowered:
+            return (
+                "Untuk daftar ruangan lantai 2 secara detail, silakan konfirmasi ke resepsionis. "
+                "Denah ruangan dapat berubah sesuai kebutuhan operasional."
+            )
+        return None
+
+    @staticmethod
+    def _naturalize_response(
+        text: str,
+        *,
+        company_context: bool,
+    ) -> str:
+        cleaned = re.sub(r"\s+", " ", (text or "").strip())
+        if not cleaned:
+            return ""
+
+        if not company_context:
+            return cleaned
+
+        cleaned = VirtualReceptionistOrchestrator._dedupe_response_sentences(cleaned)
+
+        lowered = cleaned.lower()
+        has_location_cue = any(
+            cue in lowered
+            for cue in ("lokasi", "lantai", "dekat", "sebelah", "lobi", "lobby", "arah")
+        )
+        if has_location_cue and "silakan" not in lowered:
+            cleaned = cleaned.rstrip(" .") + ". Silakan menuju area tersebut."
+        elif not re.search(r"[.!?]$", cleaned):
+            cleaned = cleaned + "."
+        return cleaned
 
     @staticmethod
     def _clean_grounded_sentence(text: str) -> str:
         cleaned = re.sub(r"\s+", " ", (text or "").strip())
         cleaned = re.sub(r"^FAQ\s+[^-\n]+-\s*", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"^BAGIAN\s*\d+\s*[-:]\s*", "", cleaned, flags=re.IGNORECASE)
         cleaned = re.sub(r"^Tanya:\s*", "", cleaned, flags=re.IGNORECASE)
         cleaned = re.sub(r"^Jawab:\s*", "", cleaned, flags=re.IGNORECASE)
         cleaned = re.sub(r"^[=\-]{3,}\s*", "", cleaned)
         if "?" in cleaned:
-            _, right = cleaned.split("?", 1)
+            left, right = cleaned.split("?", 1)
             if right.strip():
                 cleaned = right.strip()
+            else:
+                cleaned = left.strip()
+        cleaned = re.sub(r"^Tanya:\s*", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"^Jawab:\s*", "", cleaned, flags=re.IGNORECASE)
         return cleaned.strip(" -")
+
+    @staticmethod
+    def _looks_like_question_only(text: str) -> bool:
+        cleaned = (text or "").strip()
+        if not cleaned:
+            return True
+        if cleaned.endswith("?"):
+            return True
+        question_markers = {
+            "apa",
+            "apakah",
+            "dimana",
+            "di mana",
+            "bagaimana",
+            "berapa",
+            "kapan",
+            "siapa",
+            "mengapa",
+            "kenapa",
+        }
+        lowered = cleaned.lower()
+        if lowered.startswith("tanya:"):
+            return True
+        if re.search(r"(?:^|[:\s])(apa|apakah|dimana|di mana|bagaimana|berapa|kapan|siapa|mengapa|kenapa)\b", lowered):
+            answer_markers = {
+                " ya ",
+                " tidak ",
+                " tersedia ",
+                " adalah ",
+                " dapat ",
+                " silakan ",
+                " umumnya ",
+                " mengikuti ",
+            }
+            padded = f" {lowered} "
+            if not any(marker in padded for marker in answer_markers):
+                return True
+        first_tokens = " ".join(lowered.split()[:2])
+        if first_tokens in question_markers:
+            return True
+        first_token = lowered.split()[0] if lowered.split() else ""
+        return first_token in question_markers
 
     async def _reload_face_model(self) -> int:
         try:
@@ -941,7 +1454,9 @@ class VirtualReceptionistOrchestrator:
             _run_with_timeout(self.db.embedding_health_check(), "vector_db"),
             _run_with_timeout(self.tts.health_check(), "tts"),
             _run_with_timeout(self.db.health_check(), "database"),
+            _run_with_timeout(self.cache.health_check(), "cache"),
             _run_with_timeout(self.wa.health_check(), "whatsapp"),
+            _run_with_timeout(self.wa_retry.health_check(), "whatsapp_retry"),
             _run_with_timeout(self.live_search.health_check(), "live_search"),
         )
 
@@ -1007,15 +1522,27 @@ class VirtualReceptionistOrchestrator:
                 critical=self.settings.database_required,
             ),
             HealthReport(
-                service="whatsapp",
+                service="cache",
                 ok=checks[10][0],
                 detail=checks[10][1],
+                critical=False,
+            ),
+            HealthReport(
+                service="whatsapp",
+                ok=checks[11][0],
+                detail=checks[11][1],
                 critical=self.settings.whatsapp_required,
             ),
             HealthReport(
+                service="whatsapp_retry",
+                ok=checks[12][0],
+                detail=checks[12][1],
+                critical=False,
+            ),
+            HealthReport(
                 service="live_search",
-                ok=checks[11][0],
-                detail=checks[11][1],
+                ok=checks[13][0],
+                detail=checks[13][1],
                 critical=False,
             ),
         ]
@@ -1328,141 +1855,37 @@ class VirtualReceptionistOrchestrator:
         )
 
     def _reset_visit_flow(self, session_id: str, visitor_name: str) -> None:
-        self._visit_flows[session_id] = {
-            "stage": "idle",
-            "employee_name": None,
-            "department": None,
-            "appointment": None,
-            "visitor_name": None if visitor_name.strip().lower() in {"visitor", "guest", "tamu", "unknown"} else visitor_name,
-            "phone": None,
-            "company": None,
-            "purpose": None,
-        }
-        self._session_contexts[session_id] = {}
+        self.visit_flow.reset_flow(session_id, visitor_name)
+        self.memory.clear_context(session_id)
 
     def _get_visit_flow(self, session_id: str, visitor_name: str) -> dict[str, str | None]:
-        if session_id not in self._visit_flows:
-            self._reset_visit_flow(session_id, visitor_name)
-        return self._visit_flows[session_id]
+        return self.visit_flow.get_flow(session_id, visitor_name)
 
     def _clear_visit_flow(self, session_id: str) -> None:
-        self._visit_flows.pop(session_id, None)
+        self.visit_flow.clear_flow(session_id)
 
     @staticmethod
     def _is_yes_text(text: str) -> bool:
-        lowered = text.lower().strip()
-        yes_terms = {
-            "ya", "iya", "y", "betul", "benar", "setuju", "yes", "ok", "oke", "sudah", "udah"
-        }
-        return lowered in yes_terms or any(
-            marker in lowered for marker in ("ya benar", "iya benar", "betul", "benar")
-        )
+        return EmployeeVisitFlowService.is_yes_text(text)
 
     @staticmethod
     def _is_no_text(text: str) -> bool:
-        lowered = text.lower().strip()
-        no_terms = {
-            "tidak", "enggak", "nggak", "ga", "gak", "bukan", "belum", "no", "tidak ada"
-        }
-        return lowered in no_terms or any(marker in lowered for marker in ("tidak", "belum", "bukan"))
+        return EmployeeVisitFlowService.is_no_text(text)
 
     @staticmethod
     def _extract_department(text: str) -> str | None:
-        match = re.search(
-            r"(?:bagian|departemen|divisi)\s+([a-zA-Z0-9&\-/\s]{2,40})",
-            text,
-            re.IGNORECASE,
-        )
-        if not match:
-            match = re.search(
-                r"\bdari\s+([a-zA-Z0-9&\-/\s]{2,24})$",
-                text.strip(),
-                re.IGNORECASE,
-            )
-        if not match:
-            return None
-        department = re.sub(r"\s+", " ", match.group(1)).strip(" .,:;")
-        if department.lower() in {"sana", "sini", "situ", "lobby"}:
-            return None
-        if not department:
-            return None
-        compact = department.replace(" ", "")
-        if compact.isalpha() and len(compact) <= 3:
-            return department.upper()
-        return department.title()
+        return EmployeeVisitFlowService.extract_department(text)
 
     def _extract_visitor_data(self, text: str) -> dict[str, str]:
-        lowered = text.lower()
-        parsed: dict[str, str] = {}
-
-        if "nama" in lowered:
-            match = re.search(r"nama\s*[:\-]\s*(.+)", text, re.IGNORECASE)
-            if match:
-                parsed["visitor_name"] = match.group(1).strip()
-
-        if any(k in lowered for k in ("nomor", "telepon", "hp", "whatsapp", "wa")):
-            match = re.search(
-                r"(?:nomor\s*(?:telepon|hp)?|no\.?\s*(?:telepon|hp)?|whatsapp|wa)\s*[:\-]\s*([+\d][\d\s\-]{7,20})",
-                text,
-                re.IGNORECASE,
-            )
-            if match:
-                parsed["phone"] = re.sub(r"\s+", "", match.group(1).strip())
-
-        if any(k in lowered for k in ("perusahaan", "instansi")):
-            match = re.search(r"(?:perusahaan|instansi)\s*[:\-]\s*(.+)", text, re.IGNORECASE)
-            if match:
-                parsed["company"] = match.group(1).strip()
-
-        if any(k in lowered for k in ("keperluan", "tujuan")):
-            match = re.search(r"(?:keperluan|tujuan)\s*[:\-]\s*(.+)", text, re.IGNORECASE)
-            if match:
-                parsed["purpose"] = match.group(1).strip()
-
-        if len(parsed) < 3:
-            parts = [p.strip() for p in re.split(r"[\n,;]+", text) if p.strip()]
-            if len(parts) >= 4 and "visitor_name" not in parsed and "phone" not in parsed:
-                parsed.setdefault("visitor_name", parts[0])
-                maybe_phone = re.sub(r"\s+", "", parts[1])
-                if re.search(r"\d{8,}", maybe_phone):
-                    parsed.setdefault("phone", maybe_phone)
-                    parsed.setdefault("company", parts[2])
-                    parsed.setdefault("purpose", ", ".join(parts[3:]))
-
-        cleaned: dict[str, str] = {}
-        for key, value in parsed.items():
-            compact = value.strip()
-            if compact:
-                cleaned[key] = compact
-        return cleaned
+        return self.visit_flow.extract_visitor_data(text)
 
     @staticmethod
     def _normalize_person_name(name: str) -> str:
-        normalized = (name or "").strip().lower()
-        normalized = re.sub(r"^(bapak|pak|ibu|bu|mas|mbak)\s+", "", normalized)
-        normalized = re.sub(r"[^a-z0-9\s]", " ", normalized)
-        normalized = re.sub(r"\s+", " ", normalized).strip()
-        return normalized
+        return EmployeeVisitFlowService.normalize_person_name(name)
 
     @staticmethod
     def _extract_plain_employee_hint(text: str) -> str | None:
-        patterns = (
-            r"(?:bertemu|ketemu|temui|hubungi|panggil)\s+([a-zA-Z][a-zA-Z\s]{1,40})",
-            r"(?:dengan|sama)\s+([a-zA-Z][a-zA-Z\s]{1,40})",
-        )
-        for pattern in patterns:
-            match = re.search(pattern, text, re.IGNORECASE)
-            if match:
-                candidate = re.sub(r"\s+", " ", match.group(1)).strip(" .,:;")
-                candidate = re.sub(
-                    r"\b(dari|bagian|departemen|divisi)\b.*$",
-                    "",
-                    candidate,
-                    flags=re.IGNORECASE,
-                ).strip()
-                if candidate and len(candidate) >= 2:
-                    return candidate.title()
-        return None
+        return EmployeeVisitFlowService.extract_plain_employee_hint(text)
 
     async def _suggest_employee_from_directory(
         self,
@@ -1470,97 +1893,14 @@ class VirtualReceptionistOrchestrator:
         extracted_employee: str | None,
         department: str | None,
     ) -> tuple[str | None, str | None, list[str]]:
-        employees = await self.db.list_employees(active_only=True)
-        if not employees:
-            return extracted_employee, department, []
-
-        matched_department = department
-        if department:
-            dept_l = department.lower().strip()
-            for item in employees:
-                emp_dept = str(item.get("department", "")).strip()
-                emp_dept_l = emp_dept.lower()
-                if dept_l == emp_dept_l or dept_l in emp_dept_l or emp_dept_l in dept_l:
-                    matched_department = emp_dept
-                    break
-
-        candidates = employees
-        if matched_department:
-            dept_l = matched_department.lower().strip()
-            dept_filtered = [
-                item for item in employees
-                if dept_l in str(item.get("department", "")).lower()
-                or str(item.get("department", "")).lower() in dept_l
-            ]
-            if dept_filtered:
-                candidates = dept_filtered
-
-        name_hint = extracted_employee or self._extract_plain_employee_hint(user_text)
-        if not name_hint:
-            if len(candidates) == 1:
-                employee_name = str(candidates[0].get("display_name", "")).strip()
-                if employee_name:
-                    return employee_name, matched_department, []
-            suggestions = [str(item.get("display_name", "")).strip() for item in candidates[:3] if str(item.get("display_name", "")).strip()]
-            return extracted_employee, matched_department, suggestions
-
-        name_hint_n = self._normalize_person_name(name_hint)
-        if not name_hint_n:
-            suggestions = [str(item.get("display_name", "")).strip() for item in candidates[:3] if str(item.get("display_name", "")).strip()]
-            return extracted_employee, matched_department, suggestions
-
-        best_name: str | None = None
-        best_score = 0.0
-        for item in candidates:
-            display_name = str(item.get("display_name", "")).strip()
-            normalized_display = self._normalize_person_name(display_name)
-            if not normalized_display:
-                continue
-            score = 0.0
-            if name_hint_n == normalized_display:
-                score = 1.0
-            elif name_hint_n in normalized_display or normalized_display in name_hint_n:
-                score = 0.9
-            else:
-                hint_tokens = set(name_hint_n.split())
-                disp_tokens = set(normalized_display.split())
-                if hint_tokens and disp_tokens:
-                    overlap = len(hint_tokens & disp_tokens)
-                    if overlap > 0:
-                        score = 0.65 + min(0.25, overlap * 0.1)
-            if score > best_score:
-                best_score = score
-                best_name = display_name
-
-        suggestions = [str(item.get("display_name", "")).strip() for item in candidates[:3] if str(item.get("display_name", "")).strip()]
-        if best_name and best_score >= 0.65:
-            return best_name, matched_department, suggestions
-        return extracted_employee, matched_department, suggestions
+        return await self.visit_flow.suggest_employee_from_directory(
+            user_text=user_text,
+            extracted_employee=extracted_employee,
+            department=department,
+        )
 
     def _build_waiting_response(self, employee_name: str, department: str | None, status: str) -> str:
-        dept_suffix = f" dari departemen {department}" if department else ""
-        employee_ref = f"{employee_name}{dept_suffix}"
-
-        if status == "sent":
-            return (
-                f"Permintaan kunjungan Anda telah berhasil kami catat dan sudah kami kirimkan kepada {employee_ref}.\n\n"
-                "Informasi kedatangan Anda telah diteruskan agar beliau mengetahui bahwa Anda sedang menunggu di area lobby.\n\n"
-                "Silakan menunggu dengan nyaman di area lobby.\n"
-                f"{employee_name} akan segera menghubungi Anda melalui WhatsApp atau datang menemui Anda setelah menerima pemberitahuan ini.\n\n"
-                "Terima kasih atas kesabaran Anda."
-            )
-        if status == "queued":
-            return (
-                f"Permintaan kunjungan Anda telah berhasil kami catat dan akan segera diteruskan kepada {employee_ref}.\n\n"
-                "Informasi kedatangan Anda telah kami catat agar beliau mengetahui bahwa Anda sedang menunggu di area lobby.\n\n"
-                "Silakan menunggu dengan nyaman di area lobby.\n\n"
-                "Terima kasih atas kesabaran Anda."
-            )
-        return (
-            f"Permintaan kunjungan Anda untuk bertemu {employee_ref} telah berhasil kami catat.\n\n"
-            "Layanan notifikasi sedang tidak tersedia saat ini. Silakan menghubungi resepsionis agar dapat segera dibantu secara manual.\n\n"
-            "Terima kasih atas kesabaran Anda."
-        )
+        return self.contact_actions.build_waiting_response(employee_name, department, status)
 
     def _build_whatsapp_message(
         self,
@@ -1572,19 +1912,14 @@ class VirtualReceptionistOrchestrator:
         appointment: str | None,
         department: str | None,
     ) -> str:
-        appointment_line = "Sudah" if appointment == "yes" else "Belum"
-        company_text = company or "-"
-        return (
-            f"Halo {employee_name},\n\n"
-            f"Ada tamu yang ingin bertemu dengan Anda di lobby {self.settings.company_name}.\n\n"
-            f"Nama Tamu : {visitor_name}\n"
-            f"Nomor Telepon : {phone}\n"
-            f"Perusahaan/Instansi : {company_text}\n"
-            f"Keperluan : {purpose}\n"
-            f"Status Janji : {appointment_line}\n"
-            f"Departemen Tujuan : {department or '-'}\n\n"
-            "Mohon dapat menghubungi tamu tersebut melalui WhatsApp atau menemui tamu di lobby apabila berkenan.\n\n"
-            "Terima kasih."
+        return self.contact_actions.build_whatsapp_message(
+            employee_name=employee_name,
+            visitor_name=visitor_name,
+            phone=phone,
+            company=company,
+            purpose=purpose,
+            appointment=appointment,
+            department=department,
         )
 
     async def _respond_and_speak(
@@ -1607,7 +1942,7 @@ class VirtualReceptionistOrchestrator:
             state=self.state_machine.state,
         )
 
-    async def _run_employee_visit_flow(
+    async def _legacy_run_employee_visit_flow_old(
         self,
         session_id: str,
         user_text: str,
@@ -1686,7 +2021,11 @@ class VirtualReceptionistOrchestrator:
                 intent=IntentType.REQUEST_GENERAL_INFO,
             )
 
-        contact_requested = self.llm._is_contact_request(user_text.lower())
+        classification = self.intent_classifier.classify(user_text)
+        contact_requested = self.llm._is_contact_request(user_text.lower()) or classification.category in {
+            IntentCategory.CONTACT_EMPLOYEE,
+            IntentCategory.MEET_EMPLOYEE,
+        }
         if stage == "idle" and not contact_requested:
             return None
 
@@ -1869,6 +2208,70 @@ class VirtualReceptionistOrchestrator:
 
         return None
 
+    async def _run_employee_visit_flow(
+        self,
+        session_id: str,
+        user_text: str,
+        session_visitor_name: str,
+    ) -> ConversationReply | None:
+        classification = self.intent_classifier.classify(user_text)
+        contact_requested = self.llm._is_contact_request(user_text.lower()) or classification.category in {
+            IntentCategory.CONTACT_EMPLOYEE,
+            IntentCategory.MEET_EMPLOYEE,
+        }
+        result = await self.visit_flow.process_input(
+            session_id=session_id,
+            user_text=user_text,
+            session_visitor_name=session_visitor_name,
+            contact_requested=contact_requested,
+            extracted_employee=self.llm._extract_employee_name(user_text),
+            end_session_requested=self.llm._is_end_session_text(user_text.lower().strip()),
+        )
+        if result is None:
+            return None
+
+        if result.end_session:
+            goodbye_text = result.goodbye_text or result.response or "Terima kasih, sampai jumpa."
+            await self.db.add_message(session_id, Role.ASSISTANT, goodbye_text)
+            _, goodbye, audio_path = await self.end_session(
+                session_id=session_id,
+                reason="user_requested",
+                goodbye_text=goodbye_text,
+            )
+            return ConversationReply(
+                session_id=session_id,
+                response=goodbye,
+                intent=IntentType.END_SESSION,
+                tts_audio_path=audio_path,
+                state=self.state_machine.state,
+            )
+
+        if result.contact_request is not None:
+            if self.state_machine.state == KioskState.CONVERSING:
+                self.state_machine.transition(KioskState.PROCESSING_ACTION)
+            final_response, action_status = await self.contact_actions.handle_contact_employee(
+                session_id=session_id,
+                request=result.contact_request,
+            )
+            if self.state_machine.state == KioskState.PROCESSING_ACTION:
+                self.state_machine.transition(KioskState.CONVERSING)
+            self.visit_flow.mark_waiting_employee_response(session_id)
+            return await self._respond_and_speak(
+                session_id=session_id,
+                response=final_response,
+                intent=result.intent,
+                target_employee=result.target_employee,
+                action_status=action_status,
+            )
+
+        return await self._respond_and_speak(
+            session_id=session_id,
+            response=result.response or "",
+            intent=result.intent,
+            target_employee=result.target_employee,
+            action_status=result.action_status,
+        )
+
     async def process_conversation(self, session_id: str, raw_input: str) -> ConversationReply:
         reset_epoch_at_start = self._reset_epoch
 
@@ -1906,6 +2309,8 @@ class VirtualReceptionistOrchestrator:
 
             await self.db.add_message(session_id, Role.USER, user_text)
             query_text = self._preprocess_query(user_text)
+            current_turn = self._advance_session_turn(session_id)
+            self._prune_session_context(session_id, current_turn)
 
             fastpath_enabled = bool(self.settings.fastpath_enabled)
             normalized_query = self.fast_path.normalize(query_text) if fastpath_enabled else ""
@@ -1920,6 +2325,15 @@ class VirtualReceptionistOrchestrator:
                     intent=IntentType.REQUEST_GENERAL_INFO,
                 )
 
+            intent_classification = self.intent_classifier.classify(user_text)
+            self.observability.record_intent(
+                session_id=session_id,
+                category=intent_classification.category.value,
+                confidence=float(intent_classification.confidence),
+                primary_entity=intent_classification.primary_entity,
+                query_text=query_text or user_text,
+            )
+
             guided_flow_reply = await self._run_employee_visit_flow(
                 session_id=session_id,
                 user_text=user_text,
@@ -1927,6 +2341,37 @@ class VirtualReceptionistOrchestrator:
             )
             if guided_flow_reply is not None:
                 return guided_flow_reply
+
+            shortcut_output = self._intent_shortcut_output(intent_classification)
+            if shortcut_output is not None:
+                if shortcut_output.intent == IntentType.END_SESSION:
+                    await self.db.add_message(session_id, Role.ASSISTANT, shortcut_output.response)
+                    _, goodbye_text, audio_path = await self.end_session(
+                        session_id=session_id,
+                        reason="user_requested",
+                        goodbye_text=shortcut_output.response,
+                    )
+                    return ConversationReply(
+                        session_id=session_id,
+                        response=goodbye_text,
+                        intent=IntentType.END_SESSION,
+                        tts_audio_path=audio_path,
+                        state=self.state_machine.state,
+                    )
+
+                self._update_session_context(
+                    session_id,
+                    query_text,
+                    shortcut_output.response,
+                    intent=shortcut_output.intent,
+                    current_turn=current_turn,
+                    topic=intent_classification.category.value,
+                )
+                return await self._respond_and_speak(
+                    session_id=session_id,
+                    response=shortcut_output.response,
+                    intent=shortcut_output.intent,
+                )
 
             deterministic_intent = self.llm._deterministic_intent(user_text)
             if (
@@ -2047,15 +2492,102 @@ class VirtualReceptionistOrchestrator:
             llm_mode = (self.settings.llm_answer_mode or "auto").strip().lower()
             force_llm = llm_mode == "always"
 
-            # Context resolver: enrich follow-up queries with last known entity/location.
-            resolved_query = self._resolve_query_with_context(session_id, query_text)
-            intent_name, intent_confidence = self.knowledge.detect_intent(resolved_query)
-            is_company_intent = (
-                intent_name in self.COMPANY_INTENTS
-                and intent_confidence >= float(self.settings.knowledge_intent_confidence_threshold)
+            query_analysis = self._analyze_query_routing(
+                session_id=session_id,
+                user_text=user_text,
+                query_text=query_text,
+                force_llm=force_llm,
+                intent_classification=intent_classification,
             )
+            resolved_query = query_analysis.resolved_query
 
-            if is_company_intent and not force_llm:
+            if query_analysis.ask_clarification and query_analysis.clarification_response:
+                return await self._respond_and_speak(
+                    session_id=session_id,
+                    response=query_analysis.clarification_response,
+                    intent=query_analysis.forced_intent or IntentType.REQUEST_GENERAL_INFO,
+                )
+
+            if query_analysis.use_fallback and query_analysis.fallback_response:
+                if fastpath_enabled and normalized_query:
+                    self.fast_path.set_l1(
+                        key=normalized_query,
+                        response=query_analysis.fallback_response,
+                        intent=IntentType.REQUEST_GENERAL_INFO.value,
+                    )
+                self._update_session_context(
+                    session_id,
+                    resolved_query,
+                    query_analysis.fallback_response,
+                    intent=query_analysis.forced_intent or IntentType.REQUEST_GENERAL_INFO,
+                    current_turn=current_turn,
+                    topic=query_analysis.intent_name,
+                )
+                return await self._respond_and_speak(
+                    session_id=session_id,
+                    response=query_analysis.fallback_response,
+                    intent=query_analysis.forced_intent or IntentType.REQUEST_GENERAL_INFO,
+                )
+
+            if query_analysis.use_knowledge_direct:
+                profile_shortcut = self._profile_overview_shortcut(resolved_query, query_analysis.intent_name)
+                if profile_shortcut:
+                    self.observability.record_retrieval(
+                        session_id=session_id,
+                        method="profile_shortcut",
+                        hits=1,
+                        detail=f"query={resolved_query[:120]}",
+                    )
+                    profile_shortcut = self._naturalize_response(profile_shortcut, company_context=True)
+                    if fastpath_enabled and normalized_query:
+                        self.fast_path.set_l1(
+                            key=normalized_query,
+                            response=profile_shortcut,
+                            intent=IntentType.REQUEST_GENERAL_INFO.value,
+                        )
+                    self._update_session_context(
+                        session_id,
+                        resolved_query,
+                        profile_shortcut,
+                        intent=query_analysis.forced_intent or IntentType.REQUEST_GENERAL_INFO,
+                        current_turn=current_turn,
+                        topic=query_analysis.intent_name,
+                    )
+                    return await self._respond_and_speak(
+                        session_id=session_id,
+                        response=profile_shortcut,
+                        intent=query_analysis.forced_intent or IntentType.REQUEST_GENERAL_INFO,
+                    )
+
+                direct_faq_answer = self.knowledge.lookup_faq_answer(resolved_query, top_k=8)
+                if direct_faq_answer:
+                    self.observability.record_retrieval(
+                        session_id=session_id,
+                        method="faq_shortcut",
+                        hits=1,
+                        detail=f"query={resolved_query[:120]}",
+                    )
+                    direct_faq_answer = self._naturalize_response(direct_faq_answer, company_context=True)
+                    if fastpath_enabled and normalized_query:
+                        self.fast_path.set_l1(
+                            key=normalized_query,
+                            response=direct_faq_answer,
+                            intent=IntentType.REQUEST_GENERAL_INFO.value,
+                        )
+                    self._update_session_context(
+                        session_id,
+                        resolved_query,
+                        direct_faq_answer,
+                        intent=query_analysis.forced_intent or IntentType.REQUEST_GENERAL_INFO,
+                        current_turn=current_turn,
+                        topic=query_analysis.intent_name,
+                    )
+                    return await self._respond_and_speak(
+                        session_id=session_id,
+                        response=direct_faq_answer,
+                        intent=query_analysis.forced_intent or IntentType.REQUEST_GENERAL_INFO,
+                    )
+
                 if not knowledge_enabled:
                     unknown_response = self.knowledge.unknown_info_response()
                     if fastpath_enabled and normalized_query:
@@ -2064,23 +2596,40 @@ class VirtualReceptionistOrchestrator:
                             response=unknown_response,
                             intent=IntentType.REQUEST_GENERAL_INFO.value,
                         )
-                    self._update_session_context(session_id, resolved_query, unknown_response)
+                    self._update_session_context(
+                        session_id,
+                        resolved_query,
+                        unknown_response,
+                        intent=IntentType.REQUEST_GENERAL_INFO,
+                        current_turn=current_turn,
+                        topic=query_analysis.intent_name,
+                    )
                     return await self._respond_and_speak(
                         session_id=session_id,
                         response=unknown_response,
                         intent=IntentType.REQUEST_GENERAL_INFO,
                     )
 
+                retrieval_query = self._expand_retrieval_query(resolved_query, query_analysis.intent_name)
                 knowledge_context, retrieval_rows = await self.build_knowledge_context(
                     session_id=session_id,
-                    user_text=resolved_query,
+                    user_text=retrieval_query,
                 )
-                if retrieval_rows and not self._is_retrieval_relevant(resolved_query, retrieval_rows[0]):
-                    retrieval_rows = []
-                    knowledge_context = None
+                if retrieval_rows:
+                    retrieval_rows = [
+                        row for row in retrieval_rows
+                        if self._is_retrieval_relevant(retrieval_query, row)
+                    ]
+                    if not retrieval_rows:
+                        knowledge_context = None
 
-                grounded_answer = self._build_grounded_answer_from_rows(resolved_query, retrieval_rows)
+                grounded_answer = self._build_grounded_answer_from_rows(
+                    resolved_query,
+                    retrieval_rows,
+                    intent_name=query_analysis.intent_name,
+                )
                 if grounded_answer:
+                    grounded_answer = self._naturalize_response(grounded_answer, company_context=True)
                     if fastpath_enabled and normalized_query:
                         self.fast_path.set_l1(
                             key=normalized_query,
@@ -2100,26 +2649,83 @@ class VirtualReceptionistOrchestrator:
                                     intent=IntentType.REQUEST_GENERAL_INFO.value,
                                     embedding=semantic_query_embedding,
                                 )
-                    self._update_session_context(session_id, resolved_query, grounded_answer)
+                    self._update_session_context(
+                        session_id,
+                        resolved_query,
+                        grounded_answer,
+                        intent=query_analysis.forced_intent or IntentType.REQUEST_GENERAL_INFO,
+                        current_turn=current_turn,
+                        topic=query_analysis.intent_name,
+                    )
                     return await self._respond_and_speak(
                         session_id=session_id,
                         response=grounded_answer,
-                        intent=IntentType.REQUEST_GENERAL_INFO,
+                        intent=query_analysis.forced_intent or IntentType.REQUEST_GENERAL_INFO,
+                    )
+
+                floor_response = self._floor_directory_fallback(resolved_query)
+                if floor_response:
+                    self.observability.record_retrieval(
+                        session_id=session_id,
+                        method="floor_fallback",
+                        hits=1,
+                        detail=f"query={resolved_query[:120]}",
+                    )
+                    self._update_session_context(
+                        session_id,
+                        resolved_query,
+                        floor_response,
+                        intent=query_analysis.forced_intent or IntentType.REQUEST_GENERAL_INFO,
+                        current_turn=current_turn,
+                        topic=query_analysis.intent_name,
+                    )
+                    return await self._respond_and_speak(
+                        session_id=session_id,
+                        response=floor_response,
+                        intent=query_analysis.forced_intent or IntentType.REQUEST_GENERAL_INFO,
                     )
 
                 unknown_response = self.knowledge.unknown_info_response()
+                self.observability.record_retrieval(
+                    session_id=session_id,
+                    method="none",
+                    hits=0,
+                    detail=f"query={resolved_query[:120]}",
+                )
                 if fastpath_enabled and normalized_query:
                     self.fast_path.set_l1(
                         key=normalized_query,
                         response=unknown_response,
                         intent=IntentType.REQUEST_GENERAL_INFO.value,
                     )
-                self._update_session_context(session_id, resolved_query, unknown_response)
+                self._update_session_context(
+                    session_id,
+                    resolved_query,
+                    unknown_response,
+                    intent=query_analysis.forced_intent or IntentType.REQUEST_GENERAL_INFO,
+                    current_turn=current_turn,
+                    topic=query_analysis.intent_name,
+                )
                 return await self._respond_and_speak(
                     session_id=session_id,
                     response=unknown_response,
-                    intent=IntentType.REQUEST_GENERAL_INFO,
+                    intent=query_analysis.forced_intent or IntentType.REQUEST_GENERAL_INFO,
                 )
+
+            llm_knowledge_context: str | None = None
+            if knowledge_enabled and query_analysis.info_query and query_analysis.company_query:
+                llm_knowledge_context, retrieval_rows = await self.build_knowledge_context(
+                    session_id=session_id,
+                    user_text=resolved_query,
+                )
+                if retrieval_rows:
+                    retrieval_rows = [
+                        row for row in retrieval_rows
+                        if self._is_retrieval_relevant(resolved_query, row)
+                    ]
+                    if not retrieval_rows:
+                        llm_knowledge_context = None
+
             # Keep short history for conversational continuity.
             can_skip_history = False
             history_limit = max(3, min(5, int(getattr(self.settings, "conversation_history_limit", 5))))
@@ -2160,12 +2766,12 @@ class VirtualReceptionistOrchestrator:
                     self.llm.generate_intent(
                         user_text=query_text,
                         history=history,
-                        knowledge_context=None,
+                        knowledge_context=llm_knowledge_context,
                         grounded_answer=None,
-                        info_query=False,
+                        info_query=query_analysis.info_query,
                         live_search_context=live_search_context,
                         force_llm=force_llm,
-                        company_query=False,
+                        company_query=query_analysis.company_query,
                     ),
                     timeout=llm_hard_timeout,
                 )
@@ -2200,6 +2806,17 @@ class VirtualReceptionistOrchestrator:
                     intent=IntentType.REQUEST_GENERAL_INFO,
                     target_employee=None,
                 )
+
+            if (
+                query_analysis.forced_intent == IntentType.FOLLOW_UP_LOCATION
+                and intent_output.intent == IntentType.REQUEST_GENERAL_INFO
+            ):
+                intent_output.intent = IntentType.FOLLOW_UP_LOCATION
+
+            intent_output.response = self._naturalize_response(
+                intent_output.response,
+                company_context=bool(query_analysis.company_query and query_analysis.info_query),
+            )
 
             if (
                 fastpath_enabled
@@ -2262,6 +2879,14 @@ class VirtualReceptionistOrchestrator:
                     state=self.state_machine.state,
                 )
 
+            self._update_session_context(
+                session_id,
+                resolved_query,
+                intent_output.response,
+                intent=intent_output.intent,
+                current_turn=current_turn,
+                topic=query_analysis.intent_name,
+            )
             await self.db.add_message(session_id, Role.ASSISTANT, intent_output.response)
             self._trigger_tts_background(session_id, intent_output.response)
             return ConversationReply(
@@ -2309,7 +2934,7 @@ class VirtualReceptionistOrchestrator:
         self.state_machine.transition(KioskState.IDLE)
         return summary, goodbye, audio_path
 
-    async def _handle_contact_employee(
+    async def _legacy_handle_contact_employee_old(
         self,
         session_id: str,
         employee_name: str,
@@ -2349,6 +2974,30 @@ class VirtualReceptionistOrchestrator:
             wa_detail=detail,
         )
         return self._build_waiting_response(employee_name, department, status), status
+
+    async def _handle_contact_employee(
+        self,
+        session_id: str,
+        employee_name: str,
+        visitor_name: str,
+        visitor_phone: str | None = None,
+        visitor_company: str | None = None,
+        visit_purpose: str | None = None,
+        appointment_status: str | None = None,
+        department: str | None = None,
+    ) -> tuple[str, str]:
+        return await self.contact_actions.handle_contact_employee(
+            session_id=session_id,
+            request=ContactEmployeeRequest(
+                employee_name=employee_name,
+                visitor_name=visitor_name,
+                visitor_phone=visitor_phone or "-",
+                visitor_company=visitor_company,
+                visit_purpose=visit_purpose or "Konsultasi",
+                appointment_status=appointment_status,
+                department=department,
+            ),
+        )
 
     async def _microphone_check(self) -> tuple[bool, str]:
         # [F2] Hardware stub â€” always returns True for local dev.
@@ -2617,6 +3266,152 @@ class VirtualReceptionistOrchestrator:
         self._service_status_cached_at = now
         return panel
 
+    def get_whatsapp_retry_status(self) -> WhatsAppRetryStatusOut:
+        return WhatsAppRetryStatusOut(**self.wa_retry.snapshot())
+
+    async def run_whatsapp_retry_now(self) -> WhatsAppRetryStatusOut:
+        await self.wa_retry.run_pending_once()
+        return self.get_whatsapp_retry_status()
+
+    def get_runtime_analytics(self) -> RuntimeAnalyticsOut:
+        snapshot = self.observability.snapshot()
+        return RuntimeAnalyticsOut(
+            intents_last_hour=[AnalyticsCountOut(**item) for item in snapshot["intents_last_hour"]],
+            retrieval_methods_last_hour=[
+                AnalyticsCountOut(**item) for item in snapshot["retrieval_methods_last_hour"]
+            ],
+            action_statuses_last_hour=[
+                AnalyticsCountOut(**item) for item in snapshot["action_statuses_last_hour"]
+            ],
+            recent_events=[RuntimeAnalyticsEventOut(**item) for item in snapshot["recent_events"]],
+            whatsapp_retry=self.get_whatsapp_retry_status(),
+        )
+
+    async def inspect_playground_query(
+        self,
+        *,
+        query: str,
+        session_id: str | None = None,
+    ) -> AdminPlaygroundQueryOut:
+        raw_query = (query or "").strip()
+        if not raw_query:
+            raise ValueError("query tidak boleh kosong")
+
+        playground_session_id = (session_id or "").strip() or f"admin-playground-{uuid4().hex[:8]}"
+        normalized_query = self._preprocess_query(raw_query)
+        classification = self.intent_classifier.classify(raw_query)
+        shortcut_output = self._intent_shortcut_output(classification)
+        query_analysis = self._analyze_query_routing(
+            session_id=playground_session_id,
+            user_text=raw_query,
+            query_text=normalized_query,
+            force_llm=False,
+            intent_classification=classification,
+        )
+
+        retrieval_rows: list[tuple[int, str, str, float, str]] = []
+        knowledge_context: str | None = None
+        preview_response: str | None = None
+        llm_required = False
+        preview_intent = query_analysis.forced_intent or IntentType.REQUEST_GENERAL_INFO
+
+        if shortcut_output is not None:
+            preview_response = shortcut_output.response
+            preview_intent = shortcut_output.intent
+        elif query_analysis.ask_clarification and query_analysis.clarification_response:
+            preview_response = query_analysis.clarification_response
+        elif query_analysis.use_fallback and query_analysis.fallback_response:
+            preview_response = query_analysis.fallback_response
+        elif query_analysis.use_knowledge_direct:
+            resolved_query = query_analysis.resolved_query
+            profile_shortcut = self._profile_overview_shortcut(resolved_query, query_analysis.intent_name)
+            if profile_shortcut:
+                preview_response = self._naturalize_response(profile_shortcut, company_context=True)
+            else:
+                direct_faq_answer = self.knowledge.lookup_faq_answer(resolved_query, top_k=8)
+                if direct_faq_answer:
+                    preview_response = self._naturalize_response(direct_faq_answer, company_context=True)
+                else:
+                    retrieval_query = self._expand_retrieval_query(resolved_query, query_analysis.intent_name)
+                    knowledge_context, retrieval_rows = await self.build_knowledge_context(
+                        session_id=playground_session_id,
+                        user_text=retrieval_query,
+                    )
+                    if retrieval_rows:
+                        retrieval_rows = [
+                            row for row in retrieval_rows
+                            if self._is_retrieval_relevant(retrieval_query, row)
+                        ]
+                        if not retrieval_rows:
+                            knowledge_context = None
+                    grounded_answer = self._build_grounded_answer_from_rows(
+                        resolved_query,
+                        retrieval_rows,
+                        intent_name=query_analysis.intent_name,
+                    )
+                    if grounded_answer:
+                        preview_response = self._naturalize_response(grounded_answer, company_context=True)
+                    else:
+                        preview_response = self._floor_directory_fallback(resolved_query)
+                    if not preview_response:
+                        preview_response = self.knowledge.unknown_info_response()
+        else:
+            if self.settings.knowledge_enabled and query_analysis.info_query and query_analysis.company_query:
+                knowledge_context, retrieval_rows = await self.build_knowledge_context(
+                    session_id=playground_session_id,
+                    user_text=query_analysis.resolved_query,
+                )
+                if retrieval_rows:
+                    retrieval_rows = [
+                        row for row in retrieval_rows
+                        if self._is_retrieval_relevant(query_analysis.resolved_query, row)
+                    ]
+                    if not retrieval_rows:
+                        knowledge_context = None
+            llm_required = True
+
+        if preview_response:
+            self._update_session_context(
+                playground_session_id,
+                query_analysis.resolved_query,
+                preview_response,
+                intent=preview_intent,
+                current_turn=self._advance_session_turn(playground_session_id),
+                topic=query_analysis.intent_name or classification.category.value,
+            )
+
+        return AdminPlaygroundQueryOut(
+            session_id=playground_session_id,
+            query=raw_query,
+            normalized_query=normalized_query,
+            intent_category=classification.category.value,
+            intent_confidence=float(classification.confidence),
+            intent_method=classification.method,
+            entities=list(classification.entities),
+            resolved_query=query_analysis.resolved_query,
+            info_query=bool(query_analysis.info_query),
+            in_scope=bool(query_analysis.in_scope),
+            company_query=bool(query_analysis.company_query),
+            use_knowledge_direct=bool(query_analysis.use_knowledge_direct),
+            use_fallback=bool(query_analysis.use_fallback),
+            ask_clarification=bool(query_analysis.ask_clarification),
+            clarification_response=query_analysis.clarification_response,
+            fallback_response=query_analysis.fallback_response,
+            llm_required=llm_required,
+            preview_response=preview_response,
+            knowledge_context=knowledge_context,
+            retrieval_results=[
+                AdminPlaygroundRetrievalItem(
+                    chunk_id=int(chunk_id),
+                    doc_name=str(doc_name),
+                    score=float(score),
+                    retrieval_method=str(method),
+                    preview=str(content).strip()[:220],
+                )
+                for chunk_id, doc_name, content, score, method in retrieval_rows
+            ],
+        )
+
     async def list_visit_requests(self, limit: int = 100) -> list[VisitRequestOut]:
         rows = await self.db.list_visit_requests(limit=limit)
         return [VisitRequestOut(**row) for row in rows]
@@ -2741,6 +3536,14 @@ class VirtualReceptionistOrchestrator:
                 message="Face recognition engine restarted",
                 detail=f"trained_samples={count}",
             )
+        if normalized == "retry-whatsapp-queue":
+            status = await self.run_whatsapp_retry_now()
+            return ControlActionOut(
+                action=normalized,
+                ok=True,
+                message="WhatsApp retry queue processed",
+                detail=f"pending={status.pending} success={status.total_success} failed={status.total_failed}",
+            )
         if normalized in {"reload-knowledge-base", "reindex-knowledge-document"}:
             count = await self._reload_knowledge_chunks()
             self.llm.clear_cache()
@@ -2754,7 +3557,8 @@ class VirtualReceptionistOrchestrator:
         if normalized == "clear-cache":
             self.llm.clear_cache()
             self.fast_path.clear_all()
-            return ControlActionOut(action=normalized, ok=True, message="LLM + fast-path cache cleared")
+            await self.retrieval.clear_search_cache()
+            return ControlActionOut(action=normalized, ok=True, message="LLM + retrieval cache cleared")
         if normalized == "diagnostics":
             status = await self.get_service_status_panel(force_refresh=True)
             bad_services = [service.service for service in status.services if service.status != "active"]

@@ -26,6 +26,7 @@ class FaceRecognitionStatus(str, Enum):
 class IntentType(str, Enum):
     REQUEST_CONTACT_EMPLOYEE = "request_contact_employee"
     REQUEST_GENERAL_INFO = "request_general_info"
+    FOLLOW_UP_LOCATION = "follow_up_location"
     END_SESSION = "end_session"
     SUMMARIZE_LAST = "summarize_last"
     NONE = "none"
@@ -345,6 +346,10 @@ class KnowledgeDocumentOut(BaseModel):
     mime_type: str
     total_chunks: int
     created_at: str
+    category: Optional[str] = None
+    department: Optional[str] = None
+    floor: Optional[str] = None
+    tags: list[str] = Field(default_factory=list)
 
 
 class ChunkSearchRequest(BaseModel):
@@ -382,6 +387,76 @@ class DashboardOverviewOut(BaseModel):
     system_state: KioskState
     total_sessions: int
     usage_last_7_days: list[DashboardTrendPoint]
+
+
+class AnalyticsCountOut(BaseModel):
+    name: str
+    count: int
+
+
+class RuntimeAnalyticsEventOut(BaseModel):
+    timestamp: str
+    event_type: str
+    session_id: Optional[str] = None
+    name: str
+    status: Optional[str] = None
+    latency_ms: Optional[float] = None
+    detail: Optional[str] = None
+
+
+class WhatsAppRetryStatusOut(BaseModel):
+    enabled: bool
+    worker_running: bool
+    pending: int
+    in_flight: int
+    total_enqueued: int
+    total_processed: int
+    total_success: int
+    total_failed: int
+
+
+class RuntimeAnalyticsOut(BaseModel):
+    intents_last_hour: list[AnalyticsCountOut]
+    retrieval_methods_last_hour: list[AnalyticsCountOut]
+    action_statuses_last_hour: list[AnalyticsCountOut]
+    recent_events: list[RuntimeAnalyticsEventOut]
+    whatsapp_retry: WhatsAppRetryStatusOut
+
+
+class AdminPlaygroundQueryRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=500)
+    session_id: Optional[str] = None
+
+
+class AdminPlaygroundRetrievalItem(BaseModel):
+    chunk_id: int
+    doc_name: str
+    score: float
+    retrieval_method: str
+    preview: str
+
+
+class AdminPlaygroundQueryOut(BaseModel):
+    session_id: str
+    query: str
+    normalized_query: str
+    intent_category: str
+    intent_confidence: float
+    intent_method: str
+    entities: list[str]
+    resolved_query: str
+    info_query: bool
+    in_scope: bool
+    company_query: bool
+    use_knowledge_direct: bool
+    use_fallback: bool
+    ask_clarification: bool
+    clarification_response: Optional[str] = None
+    fallback_response: Optional[str] = None
+    llm_required: bool = False
+    preview_response: Optional[str] = None
+    knowledge_context: Optional[str] = None
+    retrieval_results: list[AdminPlaygroundRetrievalItem] = Field(default_factory=list)
 
 
 class VisitorLogOut(BaseModel):

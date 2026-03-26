@@ -106,7 +106,24 @@ class DatabaseService(Protocol):
     ) -> list[dict]:
         ...
 
-    async def add_document(self, name: str, source: str, mime_type: str) -> int:
+    async def add_document(
+        self,
+        name: str,
+        source: str,
+        mime_type: str,
+        category: str | None = None,
+        department: str | None = None,
+        floor: str | None = None,
+        tags: list[str] | None = None,
+    ) -> int:
+        ...
+
+    async def update_visit_request_status(
+        self,
+        request_id: str,
+        wa_status: str,
+        wa_detail: str,
+    ) -> dict:
         ...
 
     async def add_chunk(self, doc_id: int, chunk_index: int, content: str) -> int:
@@ -322,6 +339,20 @@ class InMemoryDatabaseService:
         records = self._visit_requests[-max(1, limit):]
         return [dict(item) for item in reversed(records)]
 
+    async def update_visit_request_status(
+        self,
+        request_id: str,
+        wa_status: str,
+        wa_detail: str,
+    ) -> dict:
+        for record in self._visit_requests:
+            if str(record.get("request_id", "")) != request_id:
+                continue
+            record["wa_status"] = wa_status
+            record["wa_detail"] = wa_detail
+            return dict(record)
+        raise ValueError("visit request not found")
+
     async def add_employee(
         self,
         display_name: str,
@@ -409,7 +440,16 @@ class InMemoryDatabaseService:
             for s in filtered
         ]
 
-    async def add_document(self, name: str, source: str, mime_type: str) -> int:
+    async def add_document(
+        self,
+        name: str,
+        source: str,
+        mime_type: str,
+        category: str | None = None,
+        department: str | None = None,
+        floor: str | None = None,
+        tags: list[str] | None = None,
+    ) -> int:
         self._doc_id_seq += 1
         doc_id = self._doc_id_seq
         self._documents[doc_id] = {
@@ -419,6 +459,10 @@ class InMemoryDatabaseService:
             "mime_type": mime_type,
             "total_chunks": 0,
             "created_at": utc_now().isoformat(),
+            "category": category,
+            "department": department,
+            "floor": floor,
+            "tags": [str(tag).strip() for tag in (tags or []) if str(tag).strip()],
         }
         return doc_id
 
@@ -505,7 +549,7 @@ class InMemoryDatabaseService:
         return True, f"in-memory embeddings ready ({with_embedding}/{total} embedded chunks)"
 
     async def list_documents(self) -> list[dict]:
-        return list(self._documents.values())
+        return [dict(item) for item in self._documents.values()]
 
     async def get_document_preview(self, doc_id: int, limit_chunks: int = 3) -> list[str]:
         bounded_limit = max(1, limit_chunks)
@@ -1024,6 +1068,55 @@ class PostgresDatabaseService:
             for row in rows
         ]
 
+    async def update_visit_request_status(
+        self,
+        request_id: str,
+        wa_status: str,
+        wa_detail: str,
+    ) -> dict:
+        await self._ensure_pool()
+        assert self._pool is not None
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE visit_requests
+                SET wa_status = $2, wa_detail = $3
+                WHERE request_id = $1
+                RETURNING
+                    request_id,
+                    session_id,
+                    employee_name,
+                    department,
+                    appointment_status,
+                    visitor_name,
+                    visitor_phone,
+                    visitor_company,
+                    visit_purpose,
+                    wa_status,
+                    wa_detail,
+                    created_at;
+                """,
+                request_id,
+                wa_status,
+                wa_detail,
+            )
+        if row is None:
+            raise ValueError("visit request not found")
+        return {
+            "request_id": row["request_id"],
+            "session_id": row["session_id"],
+            "employee_name": row["employee_name"],
+            "department": row["department"],
+            "appointment_status": row["appointment_status"],
+            "visitor_name": row["visitor_name"],
+            "visitor_phone": row["visitor_phone"],
+            "visitor_company": row["visitor_company"],
+            "visit_purpose": row["visit_purpose"],
+            "wa_status": row["wa_status"],
+            "wa_detail": row["wa_detail"],
+            "created_at": row["created_at"].isoformat(),
+        }
+
     async def add_employee(
         self,
         display_name: str,
@@ -1182,17 +1275,35 @@ class PostgresDatabaseService:
             for row in rows
         ]
 
-    async def add_document(self, name: str, source: str, mime_type: str) -> int:
+    async def add_document(
+        self,
+        name: str,
+        source: str,
+        mime_type: str,
+        category: str | None = None,
+        department: str | None = None,
+        floor: str | None = None,
+        tags: list[str] | None = None,
+    ) -> int:
         await self._ensure_pool()
         assert self._pool is not None
+        normalized_tags = [str(tag).strip() for tag in (tags or []) if str(tag).strip()]
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
-                INSERT INTO knowledge_documents (name, source, mime_type, total_chunks)
-                VALUES ($1, $2, $3, 0)
+                INSERT INTO knowledge_documents (
+                    name, source, mime_type, total_chunks, category, department, floor, tags
+                )
+                VALUES ($1, $2, $3, 0, $4, $5, $6, $7::TEXT[])
                 RETURNING doc_id;
                 """,
-                name, source, mime_type,
+                name,
+                source,
+                mime_type,
+                category,
+                department,
+                floor,
+                normalized_tags,
             )
             if row is None:
                 raise RuntimeError("failed to insert knowledge document")
@@ -1363,7 +1474,21 @@ class PostgresDatabaseService:
         assert self._pool is not None
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                "SELECT doc_id, name, source, mime_type, total_chunks, created_at FROM knowledge_documents ORDER BY created_at DESC;"
+                """
+                SELECT
+                    doc_id,
+                    name,
+                    source,
+                    mime_type,
+                    total_chunks,
+                    created_at,
+                    category,
+                    department,
+                    floor,
+                    tags
+                FROM knowledge_documents
+                ORDER BY created_at DESC;
+                """
             )
         return [
             {
@@ -1373,6 +1498,10 @@ class PostgresDatabaseService:
                 "mime_type": r["mime_type"],
                 "total_chunks": r["total_chunks"],
                 "created_at": r["created_at"].isoformat(),
+                "category": r["category"],
+                "department": r["department"],
+                "floor": r["floor"],
+                "tags": [str(tag) for tag in (r["tags"] or [])],
             }
             for r in rows
         ]
@@ -1703,6 +1832,10 @@ class PostgresDatabaseService:
                         source TEXT NOT NULL DEFAULT '',
                         mime_type TEXT NOT NULL DEFAULT '',
                         total_chunks INTEGER NOT NULL DEFAULT 0,
+                        category TEXT NULL,
+                        department TEXT NULL,
+                        floor TEXT NULL,
+                        tags TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
                         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                     );
 
@@ -1745,6 +1878,30 @@ class PostgresDatabaseService:
 
             # Best-effort pgvector setup. Keep startup resilient if DB role cannot create extension.
             try:
+                await conn.execute(
+                    """
+                    ALTER TABLE knowledge_documents
+                    ADD COLUMN IF NOT EXISTS category TEXT;
+                    """
+                )
+                await conn.execute(
+                    """
+                    ALTER TABLE knowledge_documents
+                    ADD COLUMN IF NOT EXISTS department TEXT;
+                    """
+                )
+                await conn.execute(
+                    """
+                    ALTER TABLE knowledge_documents
+                    ADD COLUMN IF NOT EXISTS floor TEXT;
+                    """
+                )
+                await conn.execute(
+                    """
+                    ALTER TABLE knowledge_documents
+                    ADD COLUMN IF NOT EXISTS tags TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];
+                    """
+                )
                 await conn.execute(
                     """
                     ALTER TABLE knowledge_chunks

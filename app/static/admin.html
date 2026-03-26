@@ -65,6 +65,18 @@
     .service-card{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:14px;}
     .service-card .svc-name{font-size:14px;font-weight:600;color:#0f172a;}
     .service-card .svc-detail{font-size:12px;color:#64748b;margin-top:4px;}
+    .meta-pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}
+    .meta-pill{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;padding:3px 8px;border-radius:999px;background:#eef2ff;color:#4338ca;}
+    .mini-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;}
+    .mini-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px;}
+    .mini-card .title{font-size:12px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px;}
+    .runtime-list{display:flex;flex-direction:column;gap:8px;}
+    .runtime-item{border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;background:#fff;}
+    .runtime-item .head{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:4px;}
+    .runtime-item .head strong{font-size:12.5px;color:#0f172a;}
+    .runtime-item .meta{font-size:11px;color:#64748b;}
+    .play-box{background:#0b1220;color:#e2e8f0;border-radius:10px;padding:12px;font-family:Consolas,monospace;font-size:12px;line-height:1.6;white-space:pre-wrap;}
+    .hint-box{border:1px dashed #cbd5e1;background:#f8fafc;border-radius:10px;padding:10px 12px;font-size:12px;color:#475569;}
     .auth-overlay{position:fixed;inset:0;background:rgba(240,244,248,.95);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;z-index:9999;}
     .auth-overlay.hidden{display:none;}
     .spinner-ring{width:36px;height:36px;border:3px solid #cbd5e1;border-top-color:#4f46e5;border-radius:50%;animation:spin .7s linear infinite;}
@@ -143,20 +155,34 @@
         </a>
         <a class="nav-link" data-panel="docs" href="#">
           <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-          Knowledge Docs
+          Knowledge CMS
         </a>
-        <a class="nav-link" data-panel="chunks" href="#">
-          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
-          Knowledge Chunks
+        <a class="nav-link" data-panel="playground" href="#">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          Query Playground
+        </a>
+        <div class="nav-category">Operasional</div>
+        <a class="nav-link" data-panel="logs" href="#">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/></svg>
+          Visit & Visitor Ops
         </a>
         <div class="nav-category">Monitoring</div>
         <a class="nav-link" data-panel="services" href="#">
           <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
           Service Status
         </a>
-        <a class="nav-link" data-panel="logs" href="#">
-          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/></svg>
-          Visitor Logs
+        <a class="nav-link" data-panel="settings" href="#">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.65 1.65 0 0 0 15 19.4a1.65 1.65 0 0 0-1 .6 1.65 1.65 0 0 0-.33 1v.17a2 2 0 1 1-4 0V21a1.65 1.65 0 0 0-.33-1 1.65 1.65 0 0 0-1-.6 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-.6-1 1.65 1.65 0 0 0-1-.33H2.83a2 2 0 1 1 0-4H3a1.65 1.65 0 0 0 1-.33 1.65 1.65 0 0 0 .6-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-.6 1.65 1.65 0 0 0 .33-1V2.83a2 2 0 1 1 4 0V3a1.65 1.65 0 0 0 .33 1 1.65 1.65 0 0 0 1 .6 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.14.31.21.65.2 1a1.65 1.65 0 0 0 .6 1 1.65 1.65 0 0 0 1 .33h.17a2 2 0 1 1 0 4h-.17a1.65 1.65 0 0 0-1 .33 1.65 1.65 0 0 0-.6 1z"/></svg>
+          Settings
+        </a>
+        <div class="nav-category">Advanced</div>
+        <a class="nav-link" data-panel="chunks" href="#">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+          Advanced Search
+        </a>
+        <a class="nav-link" data-panel="control" href="#">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v10"/><path d="M18.4 5.6a9 9 0 1 1-12.8 0"/></svg>
+          Control
         </a>
       </div>
       <div style="padding:12px 10px 16px;border-top:1px solid rgba(99,102,241,.18)">
@@ -196,6 +222,38 @@
               <div class="card h-100">
                 <div class="card-header"><h3 class="card-title">Status Layanan Utama</h3></div>
                 <div class="card-body" id="dashSvcList"><div class="text-muted small">Memuat...</div></div>
+              </div>
+            </div>
+          </div>
+          <div class="row g-3 mt-1">
+            <div class="col-lg-4">
+              <div class="mini-card h-100">
+                <div class="title">Intent 1 Jam</div>
+                <div id="runtimeIntentList" class="runtime-list"><div class="text-muted small">Memuat...</div></div>
+              </div>
+            </div>
+            <div class="col-lg-4">
+              <div class="mini-card h-100">
+                <div class="title">Retrieval 1 Jam</div>
+                <div id="runtimeRetrievalList" class="runtime-list"><div class="text-muted small">Memuat...</div></div>
+              </div>
+            </div>
+            <div class="col-lg-4">
+              <div class="mini-card h-100">
+                <div class="title">WhatsApp Queue</div>
+                <div id="runtimeWaStatus" class="runtime-list"><div class="text-muted small">Memuat...</div></div>
+                <div class="mt-3 d-flex gap-2">
+                  <button class="btn btn-sm btn-outline-primary" id="dashRetryWaBtn">Retry Queue Sekarang</button>
+                  <button class="btn btn-sm" id="dashRuntimeReloadBtn">Refresh Runtime</button>
+                </div>
+              </div>
+            </div>
+            <div class="col-12">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">Event Runtime Terbaru</h3></div>
+                <div class="card-body">
+                  <div id="runtimeEventList" class="runtime-list"><div class="text-muted small">Memuat...</div></div>
+                </div>
               </div>
             </div>
           </div>
@@ -293,14 +351,21 @@
           <div class="row g-3">
             <div class="col-lg-4">
               <div class="card">
-                <div class="card-header"><h3 class="card-title">Upload Dokumen</h3></div>
+                <div class="card-header"><h3 class="card-title">Upload Dokumen Knowledge</h3></div>
                 <div class="card-body">
                   <div class="mb-3"><label class="form-label">File <small class="text-muted">(PDF, DOCX, TXT  maks 10 MB)</small></label><input class="form-control" type="file" id="docFile" accept=".pdf,.txt,.doc,.docx"></div>
+                  <div class="mb-3"><label class="form-label">Kategori</label><input class="form-control" id="docCategory" placeholder="Contoh: fasilitas, prosedur, company-profile"></div>
+                  <div class="row g-2 mb-3">
+                    <div class="col-6"><label class="form-label">Departemen</label><input class="form-control" id="docDepartment" placeholder="Contoh: HR"></div>
+                    <div class="col-6"><label class="form-label">Lantai/Lokasi</label><input class="form-control" id="docFloor" placeholder="Contoh: Lantai 1"></div>
+                  </div>
+                  <div class="mb-3"><label class="form-label">Tags <small class="text-muted">(pisahkan dengan koma)</small></label><input class="form-control" id="docTags" placeholder="toilet, lobby, fasilitas"></div>
                   <button class="btn btn-primary w-100" id="docUploadBtn" style="background:#4f46e5;border-color:#4f46e5">Upload Dokumen</button>
                   <button class="btn btn-outline-secondary w-100 mt-2" id="docReloadBtn">Reload</button>
                   <div class="card mt-3" style="background:#f8fafc">
                     <div class="card-body py-2">
                       <strong style="font-size:13px">Preview Dokumen</strong>
+                      <div id="docPreviewMeta" class="meta-pills mt-2"></div>
                       <div id="docPreviewContent" class="text-muted small mt-1">Klik Preview di tabel untuk melihat isi dokumen.</div>
                     </div>
                   </div>
@@ -313,8 +378,8 @@
                 <div class="card-body p-0">
                   <div class="table-responsive">
                     <table class="table table-hover mb-0">
-                      <thead><tr><th>Nama Dokumen</th><th>Chunks</th><th>Tanggal Upload</th><th style="width:130px">Aksi</th></tr></thead>
-                      <tbody id="docRows"><tr><td colspan="4" class="text-center text-muted py-4">Memuat...</td></tr></tbody>
+                      <thead><tr><th>Dokumen</th><th>Metadata</th><th>Chunks</th><th>Tanggal Upload</th><th style="width:130px">Aksi</th></tr></thead>
+                      <tbody id="docRows"><tr><td colspan="5" class="text-center text-muted py-4">Memuat...</td></tr></tbody>
                     </table>
                   </div>
                 </div>
@@ -385,18 +450,75 @@
           </div>
           <div class="card">
             <div class="card-header d-flex align-items-center gap-2 flex-wrap">
-              <h3 class="card-title mb-0">Ringkasan Kunjungan Terstruktur</h3>
+              <h3 class="card-title mb-0">Visit Requests & WhatsApp Queue</h3>
               <div class="ms-auto d-flex gap-2 align-items-center">
+                <span class="badge bg-secondary" id="visitQueueBadge">Retry --</span>
+                <button class="btn btn-sm btn-outline-primary" id="visitRetryBtn">Retry Queue</button>
                 <input class="form-control form-control-sm" id="visitLimit" type="number" min="10" max="500" value="100" style="width:110px" title="Jumlah data">
                 <button class="btn btn-sm" id="visitReloadBtn">Reload</button>
               </div>
             </div>
+            <div class="card-body border-bottom" style="background:#f8fafc">
+              <div id="visitQueueSummary" class="runtime-list"><div class="text-muted small">Memuat status retry runtime dan request kunjungan...</div></div>
+            </div>
             <div class="card-body p-0">
               <div class="table-responsive">
                 <table class="table table-hover mb-0">
-                  <thead><tr><th>Waktu</th><th>Tamu</th><th>Karyawan</th><th>Dept</th><th>Janji</th><th>Keperluan</th><th>Status WA</th></tr></thead>
-                  <tbody id="visitRows"><tr><td colspan="7" class="text-center text-muted py-4">Memuat...</td></tr></tbody>
+                  <thead><tr><th>Waktu</th><th>Tamu</th><th>Karyawan</th><th>Dept</th><th>Janji</th><th>Keperluan</th><th>Status WA</th><th>Detail</th></tr></thead>
+                  <tbody id="visitRows"><tr><td colspan="8" class="text-center text-muted py-4">Memuat...</td></tr></tbody>
                 </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel" id="panel-playground">
+          <div class="row g-3">
+            <div class="col-lg-5">
+              <div class="card h-100">
+                <div class="card-header d-flex align-items-center gap-2 flex-wrap">
+                  <h3 class="card-title mb-0">Tes Query Admin</h3>
+                  <span class="badge bg-secondary ms-auto" id="playgroundSessionBadge">Session: baru</span>
+                </div>
+                <div class="card-body">
+                  <div class="mb-3">
+                    <label class="form-label">Pertanyaan Uji</label>
+                    <textarea class="form-control" id="playgroundQuery" rows="5" placeholder="Contoh: toilet dimana?"></textarea>
+                  </div>
+                  <div class="hint-box mb-3">
+                    Panel ini tidak membuat sesi kiosk baru. Ini hanya untuk melihat intent, routing, retrieval, dan preview jawaban sistem.
+                  </div>
+                  <div class="d-flex gap-2 flex-wrap">
+                    <button class="btn btn-primary" id="playgroundRunBtn" style="background:#4f46e5;border-color:#4f46e5">Tes Query</button>
+                    <button class="btn btn-outline-secondary" id="playgroundResetBtn">Reset Context</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="col-lg-7">
+              <div class="card mb-3">
+                <div class="card-header"><h3 class="card-title">Ringkasan Routing</h3></div>
+                <div class="card-body">
+                  <div id="playgroundSummary" class="runtime-list"><div class="text-muted small">Belum ada query yang dites.</div></div>
+                </div>
+              </div>
+              <div class="card mb-3">
+                <div class="card-header"><h3 class="card-title">Preview Response</h3></div>
+                <div class="card-body">
+                  <div id="playgroundResponse" class="hint-box">Belum ada preview response.</div>
+                </div>
+              </div>
+              <div class="card mb-3">
+                <div class="card-header"><h3 class="card-title">Knowledge Context</h3></div>
+                <div class="card-body">
+                  <div id="playgroundContext" class="play-box">Belum ada knowledge context.</div>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">Top Retrieval</h3></div>
+                <div class="card-body">
+                  <div id="playgroundRetrieval" class="runtime-list"><div class="text-muted small">Belum ada hasil retrieval.</div></div>
+                </div>
               </div>
             </div>
           </div>
@@ -470,8 +592,8 @@
     const TOKEN_KEY='vr_admin_token';
     const KEY_KEY='vr_admin_key';
     const $=id=>document.getElementById(id);
-    const state={faces:[],docs:[],chunkResults:[],logs:[],employees:[],visitRequests:[],token:'',loadedPanels:new Set()};
-    const PANEL_TITLES={dashboard:'Dashboard',faces:'Face Management',employees:'Employee Directory',docs:'Knowledge Documents',chunks:'Knowledge Chunks',services:'Service Status Panel',logs:'Visitor Logs',settings:'System Settings',control:'Control System'};
+    const state={faces:[],docs:[],chunkResults:[],logs:[],employees:[],visitRequests:[],runtime:null,token:'',loadedPanels:new Set(),playgroundSessionId:'',docPreviewId:''};
+    const PANEL_TITLES={dashboard:'Dashboard Operasional',faces:'Face Management',employees:'Employee Directory',docs:'Knowledge CMS',playground:'Query Playground',chunks:'Advanced Search',services:'Service Status',logs:'Visit & Visitor Ops',settings:'System Settings',control:'Control System'};
 
     // Auth
     function getToken(){return state.token||localStorage.getItem(TOKEN_KEY)||'';}
@@ -531,9 +653,38 @@
 
     // Helpers
     function dt(v){if(!v)return'';const d=new Date(v);return isNaN(d.getTime())?v:d.toLocaleString('id-ID');}
+    function fmtDuration(v){
+      const total=Math.max(0,Math.round(Number(v||0)));
+      if(!Number.isFinite(total))return'-';
+      if(total<60)return`${total}s`;
+      const mins=Math.floor(total/60),secs=total%60;
+      if(mins<60)return`${mins}m ${secs}s`;
+      const hours=Math.floor(mins/60),remM=mins%60;
+      if(hours<24)return`${hours}j ${remM}m`;
+      const days=Math.floor(hours/24),remH=hours%24;
+      return`${days} hr ${remH}j`;
+    }
     function cut(t,n=90){const s=String(t||'').trim();return!s?'':(s.length<=n?s:s.slice(0,n)+'');}
-    function statusCls(s){if(s==='active'||s==='ok'||s==='recognized')return'bg-success';if(s==='warning')return'bg-warning';return'bg-danger';}
-    function svcLabel(n){return{ollama:'AI Model',database:'Database',tts:'TTS Engine',camera:'Camera',face_recognition:'Face Recognition',whisper:'Speech To Text',knowledge_base:'Knowledge Base',microphone:'Microphone',whatsapp:'WhatsApp Bridge',live_search:'Live Search'}[n]||n;}
+    function esc(v){return String(v??'').replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));}
+    function statusCls(s){if(['active','ok','recognized','sent'].includes(s))return'bg-success';if(['warning','queued'].includes(s))return'bg-warning';if(['idle','disabled','unknown'].includes(s))return'bg-secondary';return'bg-danger';}
+    function svcLabel(n){return{ollama:'AI Model',database:'Database',tts:'TTS Engine',camera:'Camera',face_recognition:'Face Recognition',whisper:'Speech To Text',knowledge_base:'Knowledge Base',microphone:'Microphone',whatsapp:'WhatsApp Bridge',whatsapp_retry:'WhatsApp Retry',cache:'Cache',vector_db:'Vector DB',embedding:'Embedding',live_search:'Live Search'}[n]||n;}
+    function renderVisitQueueSummary(){
+      if(!$('visitQueueSummary'))return;
+      const wa=state.runtime?.whatsapp_retry||{};
+      const actionItems=state.runtime?.action_statuses_last_hour||[];
+      const visitItems=state.visitRequests||[];
+      const queuedCount=visitItems.filter(v=>String(v.wa_status||'').toLowerCase()==='queued').length;
+      const failedCount=visitItems.filter(v=>['failed','error'].includes(String(v.wa_status||'').toLowerCase())).length;
+      const sentCount=visitItems.filter(v=>['sent','success'].includes(String(v.wa_status||'').toLowerCase())).length;
+      const runtimeAttention=(wa.pending??0)>0||(wa.total_failed??0)>0;
+      const storedAttention=queuedCount>0||failedCount>0;
+      const actionSummary=actionItems.length?actionItems.map(x=>`${x.name}: ${x.count}`).join(' | '):'Belum ada action runtime';
+      if($('visitQueueBadge'))$('visitQueueBadge').textContent=`Retry ${wa.pending??0} | ${wa.worker_running?'aktif':'stop'}`;
+      $('visitQueueSummary').innerHTML=[
+        `<div class="runtime-item"><div class="head"><strong>Runtime Retry Queue</strong><span class="badge ${runtimeAttention?'bg-warning':'bg-success'}">${runtimeAttention?'perlu cek':'normal'}</span></div><div class="meta">Pending ${wa.pending??0} | Processed ${wa.total_processed??0} | Success ${wa.total_success??0} | Failed ${wa.total_failed??0}</div><div class="small mt-1">${esc(actionSummary)}</div></div>`,
+        `<div class="runtime-item"><div class="head"><strong>Status Request Tersimpan</strong><span class="badge ${storedAttention?'bg-warning':'bg-success'}">${storedAttention?'perlu follow-up':'bersih'}</span></div><div class="meta">Queued ${queuedCount} | Failed ${failedCount} | Sent ${sentCount} | Total ${visitItems.length}</div><div class="small mt-1">Bagian ini berasal dari data kunjungan tersimpan, jadi bisa berbeda dengan queue retry runtime di atas.</div></div>`,
+      ].join('');
+    }
 
     // Panel nav
     function openPanel(id){
@@ -548,6 +699,7 @@
       faces:()=>loadFaces(),
       employees:()=>loadEmployees(),
       docs:()=>loadDocs(),
+      playground:async()=>loadPlayground(),
       chunks:async()=>{renderChunks();},
       services:()=>loadServices(),
       logs:()=>loadLogs(),
@@ -580,15 +732,39 @@
       const days=ov.usage_last_7_days||[];
       const maxV=Math.max(1,...days.map(x=>Number(x.total_visitors||0)));
       $('usageBars').innerHTML=days.length?days.map(x=>{const w=Math.round((Number(x.total_visitors||0)/maxV)*100);return`<div class="bar-row"><span class="text-muted">${x.date}</span><div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div><strong>${x.total_visitors}</strong></div>`;}).join(''):'<div class="text-muted small">Belum ada data.</div>';
-      loadDashServiceSummary().catch(()=>{});
+      await Promise.allSettled([loadDashServiceSummary(),loadRuntimeAnalytics()]);
     }
 
     async function loadDashServiceSummary(){
       const svc=await api('/admin/services/status');
-      const keyS=['ollama','database','tts','camera','face_recognition'];
+      const keyS=['ollama','database','tts','knowledge_base','whatsapp','whatsapp_retry'];
       const svcMap=new Map((svc.services||[]).map(s=>[s.service,s]));
       const items=keyS.map(n=>svcMap.get(n)).filter(Boolean);
       $('dashSvcList').innerHTML=items.length?items.map(s=>`<div class="d-flex align-items-center gap-2 mb-2"><span class="badge ${statusCls(s.status)}">${svcLabel(s.service)}</span><span class="text-muted small">${cut(s.detail,60)}</span></div>`).join(''):'<div class="text-muted small">Tidak ada data service.</div>';
+    }
+
+    async function loadRuntimeAnalytics(){
+      state.runtime=await api('/admin/analytics/runtime');
+      const intentItems=state.runtime.intents_last_hour||[];
+      const retrievalItems=state.runtime.retrieval_methods_last_hour||[];
+      const actionItems=state.runtime.action_statuses_last_hour||[];
+      const events=state.runtime.recent_events||[];
+      const wa=state.runtime.whatsapp_retry||{};
+
+      $('runtimeIntentList').innerHTML=intentItems.length?intentItems.slice(0,5).map(x=>`<div class="d-flex justify-content-between align-items-center"><span>${esc(x.name)}</span><strong>${x.count}</strong></div>`).join(''):'<div class="text-muted small">Belum ada intent tercatat.</div>';
+      $('runtimeRetrievalList').innerHTML=retrievalItems.length?retrievalItems.slice(0,5).map(x=>`<div class="d-flex justify-content-between align-items-center"><span>${esc(x.name)}</span><strong>${x.count}</strong></div>`).join(''):'<div class="text-muted small">Belum ada retrieval tercatat.</div>';
+      $('runtimeWaStatus').innerHTML=[
+        `<div class="d-flex justify-content-between align-items-center"><span>Pending</span><strong>${wa.pending??0}</strong></div>`,
+        `<div class="d-flex justify-content-between align-items-center"><span>Sukses</span><strong>${wa.total_success??0}</strong></div>`,
+        `<div class="d-flex justify-content-between align-items-center"><span>Gagal</span><strong>${wa.total_failed??0}</strong></div>`,
+        `<div class="d-flex justify-content-between align-items-center"><span>Worker</span><span class="badge ${wa.worker_running?'bg-success':'bg-danger'}">${wa.worker_running?'running':'stopped'}</span></div>`,
+      ].join('');
+      $('runtimeEventList').innerHTML=events.length?events.slice(0,8).map(ev=>`<div class="runtime-item"><div class="head"><strong>${esc(ev.event_type)} • ${esc(ev.name)}</strong><span class="badge ${statusCls(ev.status||'active')}">${esc(ev.status||'ok')}</span></div><div class="meta">${dt(ev.timestamp)}${ev.session_id?` • ${esc(ev.session_id)}`:''}${ev.latency_ms?` • ${Number(ev.latency_ms).toFixed(1)} ms`:''}</div><div class="small mt-1">${esc(ev.detail||'-')}</div></div>`).join(''):'<div class="text-muted small">Belum ada event runtime.</div>';
+      const queueBadge=`Queue ${wa.pending??0} • ${wa.worker_running?'aktif':'stop'}`;
+      if($('visitQueueBadge'))$('visitQueueBadge').textContent=queueBadge;
+      const actionSummary=actionItems.length?actionItems.map(x=>`${x.name}: ${x.count}`).join(' • '):'Belum ada action runtime';
+      if($('visitQueueSummary'))$('visitQueueSummary').innerHTML=`<div class="runtime-item"><div class="head"><strong>Status Queue Notifikasi</strong><span class="badge ${wa.pending>0?'bg-warning':'bg-success'}">${wa.pending>0?'butuh perhatian':'normal'}</span></div><div class="meta">Pending ${wa.pending??0} • Processed ${wa.total_processed??0} • Success ${wa.total_success??0} • Failed ${wa.total_failed??0}</div><div class="small mt-1">${esc(actionSummary)}</div></div>`;
+      setTimeout(renderVisitQueueSummary,0);
     }
 
     // Faces
@@ -760,20 +936,54 @@
     }
 
     // Documents
+    function resetDocPreview(message='Klik Preview di tabel untuk melihat isi dokumen.'){
+      state.docPreviewId='';
+      $('docPreviewMeta').innerHTML='';
+      $('docPreviewContent').innerHTML=`<span class="text-muted small">${esc(message)}</span>`;
+    }
+
     async function loadDocs(){
       state.docs=await api('/admin/documents');
       $('docCount').textContent=state.docs.length;
-      $('docRows').innerHTML=state.docs.length?state.docs.map(d=>`<tr><td><div class="fw-semibold">${d.name}</div><div class="text-muted small">${d.source}</div></td><td>${d.total_chunks}</td><td>${dt(d.created_at)}</td><td><div class="d-flex gap-1"><button class="btn btn-sm btn-outline-secondary" data-prev="${d.doc_id}">Preview</button><button class="btn btn-sm btn-outline-danger" data-del="${d.doc_id}">Hapus</button></div></td></tr>`).join(''):'<tr><td colspan="4" class="text-muted text-center py-4">Belum ada dokumen.</td></tr>';
+      $('docRows').innerHTML=state.docs.length?state.docs.map(d=>{
+        const tags=(d.tags||[]).map(t=>`<span class="meta-pill">${esc(t)}</span>`).join('');
+        const metas=[
+          d.category?`<span class="meta-pill">Kategori: ${esc(d.category)}</span>`:'',
+          d.department?`<span class="meta-pill">Dept: ${esc(d.department)}</span>`:'',
+          d.floor?`<span class="meta-pill">Lokasi: ${esc(d.floor)}</span>`:'',
+          tags,
+        ].filter(Boolean).join('');
+        return `<tr><td><div class="fw-semibold">${esc(d.name)}</div><div class="text-muted small">${esc(d.source)}</div></td><td>${metas?`<div class="meta-pills">${metas}</div>`:'<span class="text-muted small">Tanpa metadata</span>'}</td><td>${d.total_chunks}</td><td>${dt(d.created_at)}</td><td><div class="d-flex gap-1"><button class="btn btn-sm btn-outline-secondary" data-prev="${d.doc_id}">Preview</button><button class="btn btn-sm btn-outline-danger" data-del="${d.doc_id}">Hapus</button></div></td></tr>`;
+      }).join(''):'<tr><td colspan="5" class="text-muted text-center py-4">Belum ada dokumen.</td></tr>';
+      if(!state.docs.length){
+        resetDocPreview('Belum ada dokumen untuk dipreview.');
+        return;
+      }
+      if(state.docPreviewId&&!state.docs.some(d=>String(d.doc_id)===String(state.docPreviewId))){
+        resetDocPreview();
+      }
     }
     async function uploadDoc(){
       const f=$('docFile').files[0];if(!f)throw new Error('Pilih dokumen');
       const fd=new FormData();fd.append('file',f);
+      if($('docCategory').value.trim())fd.append('category',$('docCategory').value.trim());
+      if($('docDepartment').value.trim())fd.append('department',$('docDepartment').value.trim());
+      if($('docFloor').value.trim())fd.append('floor',$('docFloor').value.trim());
+      if($('docTags').value.trim())fd.append('tags',$('docTags').value.trim());
       await api('/admin/documents','POST',fd,true);
-      $('docFile').value='';toast('Dokumen diupload');await loadDocs();
+      $('docFile').value='';$('docCategory').value='';$('docDepartment').value='';$('docFloor').value='';$('docTags').value='';toast('Dokumen diupload');await loadDocs();
     }
     async function previewDoc(id){
       const p=await api(`/admin/documents/${encodeURIComponent(id)}/preview?limit_chunks=3`);
+      const doc=state.docs.find(x=>String(x.doc_id)===String(id));
       const chunks=p.preview_chunks||[];
+      state.docPreviewId=String(id);
+      $('docPreviewMeta').innerHTML=doc?[
+        doc.category?`<span class="meta-pill">Kategori: ${esc(doc.category)}</span>`:'',
+        doc.department?`<span class="meta-pill">Dept: ${esc(doc.department)}</span>`:'',
+        doc.floor?`<span class="meta-pill">Lokasi: ${esc(doc.floor)}</span>`:'',
+        ...(doc.tags||[]).map(tag=>`<span class="meta-pill">${esc(tag)}</span>`),
+      ].filter(Boolean).join(''):'';
       $('docPreviewContent').innerHTML=chunks.length?chunks.map((c,i)=>`<div class="mb-2"><strong>Chunk ${i+1}</strong><div class="text-muted small">${cut(c,300)}</div></div>`).join(''):'<span class="text-muted small">Preview tidak tersedia.</span>';
     }
 
@@ -807,15 +1017,17 @@
 
     // Logs
     async function loadLogs(){
+      await loadRuntimeAnalytics().catch(()=>{});
       const q=new URLSearchParams({limit:'120'});
       if($('logFrom').value)q.set('date_from',$('logFrom').value);
       if($('logTo').value)q.set('date_to',$('logTo').value);
       const data=await api(`/admin/visitor-logs?${q}`);
       state.logs=data.items||[];
-      $('logRows').innerHTML=state.logs.length?state.logs.map(x=>`<tr><td class="text-muted small" style="white-space:nowrap">${dt(x.started_at)}</td><td class="fw-semibold">${x.visitor_name||''}</td><td><span class="badge ${statusCls(x.face_status)}">${x.face_status||''}</span></td><td class="small">${cut(x.first_question,80)}</td><td class="small">${cut(x.last_response,100)}</td><td class="small text-muted">${x.interaction_seconds}s</td></tr>`).join(''):'<tr><td colspan="6" class="text-muted text-center py-4">Belum ada visitor log.</td></tr>';
+      $('logRows').innerHTML=state.logs.length?state.logs.map(x=>`<tr><td class="text-muted small" style="white-space:nowrap">${dt(x.started_at)}</td><td class="fw-semibold">${x.visitor_name||''}</td><td><span class="badge ${statusCls(x.face_status)}">${x.face_status||''}</span></td><td class="small">${cut(x.first_question,80)}</td><td class="small">${cut(x.last_response,100)}</td><td class="small text-muted">${fmtDuration(x.interaction_seconds)}</td></tr>`).join(''):'<tr><td colspan="6" class="text-muted text-center py-4">Belum ada visitor log.</td></tr>';
       const limit=Number($('visitLimit')?.value||100);
       state.visitRequests=await api(`/admin/visit-requests?limit=${Math.max(10,Math.min(500,limit))}`);
-      $('visitRows').innerHTML=state.visitRequests.length?state.visitRequests.map(v=>`<tr><td class="text-muted small" style="white-space:nowrap">${dt(v.created_at)}</td><td><div class="fw-semibold">${v.visitor_name}</div><div class="text-muted small">${v.visitor_phone}</div></td><td>${v.employee_name}</td><td>${v.department||'-'}</td><td>${v.appointment_status==='yes'?'Sudah':(v.appointment_status==='no'?'Belum':'-')}</td><td class="small">${cut(v.visit_purpose,80)}</td><td><span class="badge ${v.wa_status==='sent'?'bg-success':(v.wa_status==='queued'?'bg-warning':'bg-danger')}">${v.wa_status}</span></td></tr>`).join(''):'<tr><td colspan="7" class="text-muted text-center py-4">Belum ada data kunjungan terstruktur.</td></tr>';
+      $('visitRows').innerHTML=state.visitRequests.length?state.visitRequests.map(v=>`<tr><td class="text-muted small" style="white-space:nowrap">${dt(v.created_at)}</td><td><div class="fw-semibold">${esc(v.visitor_name)}</div><div class="text-muted small">${esc(v.visitor_phone)}</div></td><td>${esc(v.employee_name)}</td><td>${esc(v.department||'-')}</td><td>${v.appointment_status==='yes'?'Sudah':(v.appointment_status==='no'?'Belum':'-')}</td><td class="small">${esc(cut(v.visit_purpose,80))}</td><td><span class="badge ${statusCls(v.wa_status)}">${esc(v.wa_status)}</span></td><td class="small text-muted">${esc(cut(v.wa_detail||'-',90))}</td></tr>`).join(''):'<tr><td colspan="8" class="text-muted text-center py-4">Belum ada data kunjungan terstruktur.</td></tr>';
+      renderVisitQueueSummary();
     }
 
     // Settings
@@ -839,8 +1051,39 @@
       toast('Settings disimpan');
     }
 
+    function loadPlayground(){
+      $('playgroundSessionBadge').textContent=state.playgroundSessionId?`Session: ${state.playgroundSessionId}`:'Session: baru';
+    }
+
+    async function runPlayground(){
+      const query=$('playgroundQuery').value.trim();
+      if(!query)throw new Error('Isi pertanyaan untuk diuji');
+      const res=await api('/admin/playground/query','POST',{query,session_id:state.playgroundSessionId||null});
+      state.playgroundSessionId=res.session_id||state.playgroundSessionId;
+      $('playgroundSessionBadge').textContent=`Session: ${state.playgroundSessionId}`;
+      $('playgroundSummary').innerHTML=[
+        `<div class="runtime-item"><div class="head"><strong>Intent</strong><span class="badge bg-primary">${esc(res.intent_category)}</span></div><div class="meta">confidence ${Number(res.intent_confidence||0).toFixed(2)} • method ${esc(res.intent_method||'-')}</div><div class="small mt-1">${res.entities&&res.entities.length?`entities: ${res.entities.map(esc).join(', ')}`:'tanpa entity'}</div></div>`,
+        `<div class="runtime-item"><div class="head"><strong>Routing</strong><span class="badge ${res.use_knowledge_direct?'bg-success':(res.use_fallback?'bg-warning':'bg-secondary')}">${res.use_knowledge_direct?'knowledge direct':(res.use_fallback?'fallback':'llm / mixed')}</span></div><div class="meta">resolved query: ${esc(res.resolved_query||'-')}</div><div class="small mt-1">in_scope=${res.in_scope} • company_query=${res.company_query} • info_query=${res.info_query} • clarification=${res.ask_clarification}</div></div>`
+      ].join('');
+      $('playgroundResponse').innerHTML=res.preview_response?esc(res.preview_response).replace(/\n/g,'<br>'):`<span class="text-muted">${res.llm_required?'Query ini masih membutuhkan generasi LLM setelah tahap routing/retrieval.':'Belum ada preview response.'}</span>`;
+      $('playgroundContext').textContent=res.knowledge_context||'Belum ada knowledge context.';
+      $('playgroundRetrieval').innerHTML=(res.retrieval_results||[]).length?(res.retrieval_results||[]).map(item=>`<div class="runtime-item"><div class="head"><strong>${esc(item.doc_name)}</strong><span class="badge bg-secondary">${esc(item.retrieval_method)}</span></div><div class="meta">chunk ${item.chunk_id} • score ${Number(item.score||0).toFixed(4)}</div><div class="small mt-1">${esc(item.preview||'-')}</div></div>`).join(''):'<div class="text-muted small">Tidak ada retrieval result.</div>';
+      if(res.clarification_response&&res.ask_clarification){
+        $('playgroundResponse').innerHTML=`<span class="text-warning">${esc(res.clarification_response)}</span>`;
+      }
+    }
+
+    function resetPlayground(){
+      state.playgroundSessionId='';
+      $('playgroundSessionBadge').textContent='Session: baru';
+      $('playgroundSummary').innerHTML='<div class="text-muted small">Belum ada query yang dites.</div>';
+      $('playgroundResponse').textContent='Belum ada preview response.';
+      $('playgroundContext').textContent='Belum ada knowledge context.';
+      $('playgroundRetrieval').innerHTML='<div class="text-muted small">Belum ada hasil retrieval.</div>';
+    }
+
     function renderApiBox(){
-      $('apiBox').textContent=['POST /admin/auth/login   {admin_key}','GET  /admin/auth/verify   Bearer <token>','','GET  /admin/dashboard/overview','GET  /admin/visitor-logs?date_from=&date_to=','GET  /admin/visit-requests?limit=100','GET  /admin/employees?active_only=false','POST /admin/employees     {display_name,department,whatsapp_number,is_active}','PUT  /admin/employees/{id}','DEL  /admin/employees/{id}','GET  /admin/faces','POST /admin/faces         multipart','PUT  /admin/faces/{id}    {display_name}','DEL  /admin/faces/{id}','GET  /admin/documents','POST /admin/documents     multipart','GET  /admin/documents/{id}/preview','DEL  /admin/documents/{id}','POST /knowledge/search    {query,top_k}','GET  /admin/services/status','GET  /admin/settings','PUT  /admin/settings','POST /admin/control/{action}'].join('\n');
+      $('apiBox').textContent=['POST /admin/auth/login   {admin_key}','GET  /admin/auth/verify   Bearer <token>','','GET  /admin/dashboard/overview','GET  /admin/analytics/runtime','POST /admin/playground/query {query,session_id?}','GET  /admin/visitor-logs?date_from=&date_to=','GET  /admin/visit-requests?limit=100','GET  /admin/whatsapp/retry-status','POST /admin/whatsapp/retry-now','GET  /admin/employees?active_only=false','POST /admin/employees     {display_name,department,whatsapp_number,is_active}','PUT  /admin/employees/{id}','DEL  /admin/employees/{id}','GET  /admin/faces','POST /admin/faces         multipart','PUT  /admin/faces/{id}    {display_name}','DEL  /admin/faces/{id}','GET  /admin/documents','POST /admin/documents     multipart+metadata','GET  /admin/documents/{id}/preview','DEL  /admin/documents/{id}','POST /knowledge/search    {query,top_k}','GET  /admin/services/status','GET  /admin/settings','PUT  /admin/settings','POST /admin/control/{action}'].join('\n');
     }
 
     // Control
@@ -848,6 +1091,12 @@
       const r=await api(`/admin/control/${encodeURIComponent(action)}`,'POST',{});
       toast(`${r.action}: ${r.message}${r.detail?' | '+r.detail:''}`);
       await Promise.all([loadDash(),loadServices()]);
+    }
+
+    async function retryWhatsappQueue(){
+      const s=await api('/admin/whatsapp/retry-now','POST',{});
+      toast(`Retry queue dijalankan. Pending ${s.pending}, success ${s.total_success}, failed ${s.total_failed}`);
+      await Promise.all([loadRuntimeAnalytics(),loadLogs()]);
     }
 
     // Refresh active panel only (faster than reloading all panels)
@@ -865,6 +1114,8 @@
       document.querySelectorAll('[data-panel]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();openPanel(a.dataset.panel);}));
       $('logoutBtn').addEventListener('click',logout);
       $('refreshBtn').addEventListener('click',()=>refreshCurrentPanel().catch(e=>toast(e.message,true)));
+      $('dashRetryWaBtn').addEventListener('click',()=>retryWhatsappQueue().catch(e=>toast(e.message,true)));
+      $('dashRuntimeReloadBtn').addEventListener('click',()=>loadRuntimeAnalytics().catch(e=>toast(e.message,true)));
       $('faceAddBtn').addEventListener('click',()=>addFace().catch(e=>toast(e.message,true)));
       $('faceReloadBtn').addEventListener('click',()=>loadFaces().catch(e=>toast(e.message,true)));
       $('faceRetrainBtn').addEventListener('click',async()=>{
@@ -909,7 +1160,15 @@
       $('docRows').addEventListener('click',e=>{
         const prev=e.target.closest('[data-prev]'),del=e.target.closest('[data-del]');
         if(prev)previewDoc(prev.dataset.prev).catch(e=>toast(e.message,true));
-        if(del){if(!confirm('Hapus dokumen?'))return;api(`/admin/documents/${encodeURIComponent(del.dataset.del)}`,'DELETE').then(()=>{toast('Dokumen dihapus');return loadDocs();}).catch(e=>toast(e.message,true));}
+        if(del){
+          if(!confirm('Hapus dokumen?'))return;
+          const deletedId=String(del.dataset.del||'');
+          api(`/admin/documents/${encodeURIComponent(deletedId)}`,'DELETE').then(()=>{
+            if(deletedId&&state.docPreviewId===deletedId)resetDocPreview();
+            toast('Dokumen dihapus');
+            return loadDocs();
+          }).catch(e=>toast(e.message,true));
+        }
       });
       $('chunkSearchBtn').addEventListener('click',()=>searchChunks().catch(e=>toast(e.message,true)));
       $('chunkQuery').addEventListener('keydown',e=>{
@@ -917,7 +1176,13 @@
       });
       $('logFilterBtn').addEventListener('click',()=>loadLogs().catch(e=>toast(e.message,true)));
       $('logReloadBtn').addEventListener('click',()=>loadLogs().catch(e=>toast(e.message,true)));
+      $('visitRetryBtn').addEventListener('click',()=>retryWhatsappQueue().catch(e=>toast(e.message,true)));
       $('visitReloadBtn').addEventListener('click',()=>loadLogs().catch(e=>toast(e.message,true)));
+      $('playgroundRunBtn').addEventListener('click',()=>runPlayground().catch(e=>toast(e.message,true)));
+      $('playgroundResetBtn').addEventListener('click',resetPlayground);
+      $('playgroundQuery').addEventListener('keydown',e=>{
+        if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();runPlayground().catch(err=>toast(err.message,true));}
+      });
       $('setSaveBtn').addEventListener('click',()=>saveSettings().catch(e=>toast(e.message,true)));
       $('setReloadBtn').addEventListener('click',()=>loadSettings().catch(e=>toast(e.message,true)));
       $('serviceReloadBtn').addEventListener('click',()=>loadServices().catch(e=>toast(e.message,true)));

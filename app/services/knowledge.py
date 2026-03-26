@@ -56,7 +56,10 @@ _INTENT_GROUP_TERMS: dict[str, frozenset[str]] = {
     "location": frozenset({"dimana", "di", "mana", "lokasi", "alamat", "kawasan", "berada", "letak", "where"}),
     "facility": frozenset({"toilet", "wc", "kamar", "kecil", "parkir", "parking", "mushola", "kantin", "wifi", "fasilitas"}),
     "hours": frozenset({"jam", "pukul", "buka", "tutup", "operasional", "waktu", "kapan"}),
-    "profile": frozenset({"profil", "tentang", "sejarah", "history", "berdiri", "didirikan", "perusahaan", "company"}),
+    "profile": frozenset({
+        "profil", "tentang", "sejarah", "history", "berdiri", "didirikan", "perusahaan", "company",
+        "karir", "career", "lowongan", "melamar", "rekrutmen", "magang",
+    }),
     "visit": frozenset({"kunjungan", "visit", "check", "in", "registrasi", "masuk", "tamu", "dokumen", "syarat", "janji", "appointment", "resepsionis"}),
     "contact": frozenset({"kontak", "contact", "telepon", "nomor", "hubungi", "phone", "call"}),
     "safety": frozenset({"safety", "keselamatan", "k3", "apd", "helm", "prosedur"}),
@@ -205,13 +208,62 @@ class KnowledgeBaseService:
         max_items: int = 3,
         min_confidence: float | None = None,
         include_chunks: bool = True,
+        vector_results: list[tuple[int, str, str, float]] | None = None,
     ) -> str | None:
+        """Build knowledge context string.
+
+        Args:
+            vector_results: Optional pgvector search results
+                            [(chunk_id, doc_name, content, similarity), ...].
+                            When provided, merged with BM25 via RRF.
+        """
         if not include_chunks:
             return None
-        chunk_ctx = self._chunks_as_context(user_text, min_confidence=min_confidence)
+        chunk_ctx = self._chunks_as_context(
+            user_text,
+            min_confidence=min_confidence,
+            vector_results=vector_results,
+        )
         if not chunk_ctx:
             return None
         return "[Dari dokumen]\n" + chunk_ctx
+
+    def hybrid_search(
+        self,
+        bm25_results: list[tuple[int, str, str, float]],
+        vector_results: list[tuple[int, str, str, float]],
+        top_k: int = 5,
+        rrf_k: int = 60,
+    ) -> list[tuple[int, str, str, float, str]]:
+        """Reciprocal Rank Fusion (RRF) untuk merge BM25 + vector results.
+
+        RRF score = Σ 1 / (k + rank_i) untuk setiap result list.
+
+        Returns:
+            List of (chunk_id, doc_name, content, rrf_score, retrieval_method)
+            sorted descending by rrf_score.
+        """
+        # Build rank map per result list
+        scores: dict[int, float] = {}
+        meta: dict[int, tuple[str, str]] = {}   # chunk_id → (doc_name, content)
+        methods: dict[int, list[str]] = {}
+
+        def _add_ranked(results: list[tuple[int, str, str, float]], label: str) -> None:
+            for rank, (chunk_id, doc_name, content, _score) in enumerate(results, start=1):
+                scores[chunk_id] = scores.get(chunk_id, 0.0) + 1.0 / (rrf_k + rank)
+                meta[chunk_id] = (doc_name, content)
+                methods.setdefault(chunk_id, []).append(label)
+
+        _add_ranked(bm25_results, "bm25")
+        _add_ranked(vector_results, "vector")
+
+        ranked = sorted(scores.items(), key=lambda x: x[1], reverse=True)
+        result: list[tuple[int, str, str, float, str]] = []
+        for chunk_id, rrf_score in ranked[:top_k]:
+            doc_name, content = meta[chunk_id]
+            method = "+".join(methods.get(chunk_id, ["bm25"]))
+            result.append((chunk_id, doc_name, content, round(rrf_score, 6), method))
+        return result
 
     def is_info_query(self, user_text: str) -> bool:
         lowered = user_text.lower()
@@ -235,6 +287,44 @@ class KnowledgeBaseService:
             "Maaf, saya hanya dapat membantu informasi yang berkaitan dengan "
             "perusahaan dan kunjungan di area ini."
         )
+
+    def lookup_faq_answer(self, user_text: str, top_k: int = 8) -> str | None:
+        rows = self.search_chunks(user_text, top_k=max(3, int(top_k)))
+        if not rows:
+            return None
+
+        query_tokens = set(self._expand_query_tokens(self._tokenize(user_text)))
+        best_score = -1.0
+        best_answer: str | None = None
+
+        for _, _doc_name, content, _score in rows:
+            qa_pairs = re.findall(
+                r"Tanya:\s*(.*?)\s*Jawab:\s*(.*?)(?=\n\s*Tanya:|\Z)",
+                str(content or ""),
+                flags=re.IGNORECASE | re.DOTALL,
+            )
+            for raw_q, raw_a in qa_pairs:
+                question = re.sub(r"\s+", " ", (raw_q or "").strip())
+                answer = re.sub(r"\s+", " ", (raw_a or "").strip())
+                if not answer:
+                    continue
+
+                question_tokens = set(self._expand_query_tokens(self._tokenize(question)))
+                answer_tokens = set(self._expand_query_tokens(self._tokenize(answer)))
+                q_overlap = len(query_tokens.intersection(question_tokens))
+                a_overlap = len(query_tokens.intersection(answer_tokens))
+
+                score = float((q_overlap * 2) + a_overlap)
+                if user_text.strip().lower() in question.lower():
+                    score += 1.5
+
+                if score > best_score:
+                    best_score = score
+                    best_answer = answer
+
+        if best_score <= 0.0:
+            return None
+        return best_answer
 
     def detect_intent(self, user_text: str) -> tuple[str | None, float]:
         tokens = set(self._tokenize(user_text))
@@ -366,23 +456,51 @@ class KnowledgeBaseService:
         corpus = [self._tokenize(c[3]) for c in self._doc_chunks]
         self._bm25_index = _BM25Plus(corpus)
 
-    def _chunks_as_context(self, user_text: str, min_confidence: float | None = None) -> str | None:
-        results = self._search_chunks_with_meta(user_text, top_k=3)
-        if min_confidence is not None and results:
-            filtered: list[tuple[int, int, str, str, int, float]] = []
-            for item in results:
-                confidence = self._score_confidence(float(item[5]), float(self.bm25_min_score))
-                if confidence >= min_confidence:
-                    filtered.append(item)
-            results = filtered
-        if not results:
+    def _chunks_as_context(
+        self,
+        user_text: str,
+        min_confidence: float | None = None,
+        vector_results: list[tuple[int, str, str, float]] | None = None,
+    ) -> str | None:
+        """Build context string from BM25 results, optionally merged with vector results via RRF."""
+        bm25_meta = self._search_chunks_with_meta(user_text, top_k=5)
+
+        # Confidence filter (BM25 only path)
+        if min_confidence is not None and bm25_meta and not vector_results:
+            bm25_meta = [
+                item for item in bm25_meta
+                if self._score_confidence(float(item[5]), float(self.bm25_min_score)) >= min_confidence
+            ]
+
+        # Convert BM25 meta to flat tuple for hybrid_search()
+        bm25_flat: list[tuple[int, str, str, float]] = [
+            (item[0], item[2], item[3], item[5]) for item in bm25_meta
+        ]
+
+        # Merge via RRF when vector results available
+        if vector_results:
+            hybrid = self.hybrid_search(bm25_flat, vector_results, top_k=5)
+            # Build selected list from hybrid results
+            selected_lines: list[str] = []
+            seen_ids: set[int] = set()
+            for chunk_id, doc_name, content, _score, method in hybrid[:5]:
+                if chunk_id in seen_ids:
+                    continue
+                seen_ids.add(chunk_id)
+                selected_lines.append(
+                    f"[Dokumen: {doc_name} | {method}] {content}"
+                )
+            return "\n".join(selected_lines) if selected_lines else None
+
+        # BM25-only path (original behaviour)
+        if not bm25_meta:
             return None
         window = 1
         max_chunks = 5
-        selected: list[tuple[str, int, str, str]] = []
-        seen: set[tuple[str, int]] = set()
+        selected: list[tuple[int, int, str, str]] = []
+        seen: set[tuple[int, int]] = set()
 
-        for _, doc_id, _, _, chunk_index, _ in results:
+        for _, doc_id, _, _, chunk_index, _ in bm25_meta:
             for offset in range(-window, window + 1):
                 key = (doc_id, chunk_index + offset)
                 if key in seen:

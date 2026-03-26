@@ -7,6 +7,8 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from app.auth import generate_token, verify_token
 from app.config import get_settings
 from app.models import (
+    AdminPlaygroundQueryOut,
+    AdminPlaygroundQueryRequest,
     BootResponse,
     AdminSettingsOut,
     AdminSettingsUpdate,
@@ -34,6 +36,7 @@ from app.models import (
     ProximityAutoDetectRequest,
     ProximityDetectRequest,
     ProximityDetectResponse,
+    RuntimeAnalyticsOut,
     ServiceStatusPanelOut,
     SessionEndRequest,
     SessionSummary,
@@ -41,6 +44,7 @@ from app.models import (
     SystemStatus,
     VisitRequestOut,
     VisitorLogListOut,
+    WhatsAppRetryStatusOut,
 )
 from app.orchestrator import VirtualReceptionistOrchestrator
 from app.services.chunker import chunk_text, extract_text
@@ -487,6 +491,25 @@ async def admin_dashboard_overview(_: None = Depends(verify_admin_key)) -> Dashb
     return await orchestrator.get_dashboard_overview()
 
 
+@app.get("/admin/analytics/runtime", response_model=RuntimeAnalyticsOut)
+async def admin_runtime_analytics(_: None = Depends(verify_admin_key)) -> RuntimeAnalyticsOut:
+    return orchestrator.get_runtime_analytics()
+
+
+@app.post("/admin/playground/query", response_model=AdminPlaygroundQueryOut)
+async def admin_playground_query(
+    payload: AdminPlaygroundQueryRequest,
+    _: None = Depends(verify_admin_key),
+) -> AdminPlaygroundQueryOut:
+    try:
+        return await orchestrator.inspect_playground_query(
+            query=payload.query,
+            session_id=payload.session_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @app.get("/admin/visitor-logs", response_model=VisitorLogListOut)
 async def admin_visitor_logs(
     date_from: date | None = None,
@@ -510,6 +533,16 @@ async def admin_visitor_logs(
 @app.get("/admin/services/status", response_model=ServiceStatusPanelOut)
 async def admin_services_status(_: None = Depends(verify_admin_key)) -> ServiceStatusPanelOut:
     return await orchestrator.get_service_status_panel()
+
+
+@app.get("/admin/whatsapp/retry-status", response_model=WhatsAppRetryStatusOut)
+async def admin_whatsapp_retry_status(_: None = Depends(verify_admin_key)) -> WhatsAppRetryStatusOut:
+    return orchestrator.get_whatsapp_retry_status()
+
+
+@app.post("/admin/whatsapp/retry-now", response_model=WhatsAppRetryStatusOut)
+async def admin_whatsapp_retry_now(_: None = Depends(verify_admin_key)) -> WhatsAppRetryStatusOut:
+    return await orchestrator.run_whatsapp_retry_now()
 
 
 @app.get("/admin/metrics/fastpath")
@@ -551,49 +584,75 @@ _ALLOWED_MIME = {
 _MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 
 
-@app.post("/admin/documents", response_model=KnowledgeDocumentOut, status_code=201)
-async def upload_document(
-    file: UploadFile = File(..., description="PDF, DOCX, or TXT up to 10 MB"),
-    _: None = Depends(verify_admin_key),
+def _normalize_optional_text(value: str | None) -> str | None:
+    normalized = str(value or "").strip()
+    return normalized or None
+
+
+def _parse_tags(value: str | None) -> list[str]:
+    if not value:
+        return []
+    seen: set[str] = set()
+    tags: list[str] = []
+    for raw_tag in str(value).split(","):
+        tag = raw_tag.strip()
+        if not tag:
+            continue
+        lowered = tag.lower()
+        if lowered in seen:
+            continue
+        seen.add(lowered)
+        tags.append(tag)
+    return tags
+
+
+async def _ingest_document_bytes(
+    *,
+    filename: str,
+    mime_type: str,
+    data: bytes,
+    category: str | None = None,
+    department: str | None = None,
+    floor: str | None = None,
+    tags: list[str] | None = None,
+    reload_index: bool = True,
 ) -> KnowledgeDocumentOut:
-    """Upload a document, chunk it, store in DB, and rebuild BM25 index."""
-    data = await file.read()
     if len(data) > _MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File too large (max 10 MB)")
+        raise HTTPException(status_code=413, detail=f"File too large (max 10 MB): {filename}")
 
-    filename = file.filename or "document.txt"
-    mime_type = file.content_type or "text/plain"
-
-    # Extract plain text
     try:
         text = extract_text(filename, data)
     except RuntimeError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     if len(text.strip()) < 10:
-        raise HTTPException(status_code=422, detail="Dokumen tidak mengandung teks yang dapat dibaca")
+        raise HTTPException(status_code=422, detail=f"Dokumen kosong/tidak terbaca: {filename}")
 
-    # Chunk the text
     chunks = chunk_text(text)
     if not chunks:
-        raise HTTPException(status_code=422, detail="Tidak ada konten yang dapat di-chunk")
+        raise HTTPException(status_code=422, detail=f"Tidak ada konten yang dapat di-chunk: {filename}")
 
-    doc_name = Path(filename).stem  # filename without extension
-
-    # Persist to DB
-    doc_id = await orchestrator.db.add_document(doc_name, filename, mime_type)
+    doc_name = Path(filename).stem
+    normalized_tags = [str(tag).strip() for tag in (tags or []) if str(tag).strip()]
+    doc_id = await orchestrator.db.add_document(
+        doc_name,
+        filename,
+        mime_type,
+        category=category,
+        department=department,
+        floor=floor,
+        tags=normalized_tags,
+    )
     for chunk in chunks:
         await orchestrator.db.add_chunk(doc_id, chunk.index, chunk.content)
 
-    # Build embeddings (best effort) for vector retrieval.
     try:
         await orchestrator.index_document_embeddings(doc_id=doc_id, batch_limit=len(chunks))
     except Exception:
-        # Keep upload success even if embedding indexing is temporarily unavailable.
         pass
 
-    # Rebuild BM25 index
-    total_chunks = await orchestrator.reload_knowledge_chunks()
+    if reload_index:
+        await orchestrator.reload_knowledge_chunks()
 
     return KnowledgeDocumentOut(
         doc_id=doc_id,
@@ -602,7 +661,107 @@ async def upload_document(
         mime_type=mime_type,
         total_chunks=len(chunks),
         created_at="",
+        category=category,
+        department=department,
+        floor=floor,
+        tags=normalized_tags,
     )
+
+
+@app.post("/admin/documents", response_model=KnowledgeDocumentOut, status_code=201)
+async def upload_document(
+    category: str | None = Form(default=None),
+    department: str | None = Form(default=None),
+    floor: str | None = Form(default=None),
+    tags: str | None = Form(default=None, description="Comma-separated tags"),
+    file: UploadFile = File(..., description="PDF, DOCX, or TXT up to 10 MB"),
+    _: None = Depends(verify_admin_key),
+) -> KnowledgeDocumentOut:
+    """Upload a document, chunk it, store in DB, and rebuild BM25 index."""
+    data = await file.read()
+    filename = file.filename or "document.txt"
+    mime_type = file.content_type or "text/plain"
+    return await _ingest_document_bytes(
+        filename=filename,
+        mime_type=mime_type,
+        data=data,
+        category=_normalize_optional_text(category),
+        department=_normalize_optional_text(department),
+        floor=_normalize_optional_text(floor),
+        tags=_parse_tags(tags),
+        reload_index=True,
+    )
+
+
+@app.post("/admin/documents/import-local")
+async def import_local_documents(
+    pattern: str = "knowledge_*.txt",
+    overwrite: bool = False,
+    category: str | None = None,
+    department: str | None = None,
+    floor: str | None = None,
+    tags: str | None = None,
+    _: None = Depends(verify_admin_key),
+) -> dict:
+    data_dir = BASE_DIR.parent / "data"
+    if not data_dir.exists():
+        raise HTTPException(status_code=404, detail="Folder data tidak ditemukan")
+
+    files = [path for path in sorted(data_dir.glob(pattern)) if path.is_file()]
+    if not files:
+        return {
+            "ok": True,
+            "imported": 0,
+            "skipped": 0,
+            "replaced": 0,
+            "pattern": pattern,
+            "detail": "Tidak ada file yang cocok",
+        }
+
+    docs = await orchestrator.db.list_documents()
+    source_to_doc_id = {str(doc.get("source", "")): int(doc["doc_id"]) for doc in docs}
+
+    imported: list[str] = []
+    skipped: list[str] = []
+    replaced: list[str] = []
+
+    for path in files:
+        source = path.name
+        existing_doc_id = source_to_doc_id.get(source)
+        if existing_doc_id is not None:
+            if not overwrite:
+                skipped.append(source)
+                continue
+            await orchestrator.db.delete_document(existing_doc_id)
+            replaced.append(source)
+
+        data = path.read_bytes()
+        await _ingest_document_bytes(
+            filename=source,
+            mime_type="text/plain",
+            data=data,
+            category=_normalize_optional_text(category),
+            department=_normalize_optional_text(department),
+            floor=_normalize_optional_text(floor),
+            tags=_parse_tags(tags),
+            reload_index=False,
+        )
+        imported.append(source)
+
+    await orchestrator.reload_knowledge_chunks()
+    orchestrator.llm.clear_cache()
+    orchestrator.fast_path.clear_retrieval_cache()
+
+    return {
+        "ok": True,
+        "imported": len(imported),
+        "skipped": len(skipped),
+        "replaced": len(replaced),
+        "pattern": pattern,
+        "imported_files": imported,
+        "skipped_files": skipped,
+        "replaced_files": replaced,
+    }
 
 
 @app.get("/admin/documents", response_model=list[KnowledgeDocumentOut])
@@ -616,6 +775,10 @@ async def list_documents(_: None = Depends(verify_admin_key)) -> list[KnowledgeD
             mime_type=d["mime_type"],
             total_chunks=d["total_chunks"],
             created_at=d["created_at"],
+            category=d.get("category"),
+            department=d.get("department"),
+            floor=d.get("floor"),
+            tags=list(d.get("tags") or []),
         )
         for d in docs
     ]
