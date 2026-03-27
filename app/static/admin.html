@@ -157,6 +157,10 @@
           <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
           Knowledge CMS
         </a>
+        <a class="nav-link" data-panel="faq" href="#">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2-3 4"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          FAQ Manager
+        </a>
         <a class="nav-link" data-panel="playground" href="#">
           <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
           Query Playground
@@ -388,6 +392,62 @@
           </div>
         </div>
 
+        <div class="panel" id="panel-faq">
+          <div class="row g-3">
+            <div class="col-lg-5">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title" id="faqFormTitle">Tambah FAQ</h3></div>
+                <div class="card-body">
+                  <input type="hidden" id="faqEditId">
+                  <div class="mb-3">
+                    <label class="form-label">Pertanyaan <span class="text-danger">*</span></label>
+                    <textarea class="form-control" id="faqQuestion" rows="3" placeholder="Contoh: Toilet di mana?"></textarea>
+                  </div>
+                  <div class="mb-3">
+                    <label class="form-label">Jawaban <span class="text-danger">*</span></label>
+                    <textarea class="form-control" id="faqAnswer" rows="5" placeholder="Contoh: Toilet berada di lobby utama dekat resepsionis."></textarea>
+                  </div>
+                  <div class="mb-3">
+                    <label class="form-label">Keywords <small class="text-muted">(pisahkan dengan koma)</small></label>
+                    <input class="form-control" id="faqKeywords" placeholder="toilet, wc, restroom, lobby">
+                  </div>
+                  <div class="mb-3 d-flex align-items-center gap-2">
+                    <label class="sw"><input type="checkbox" id="faqActive" checked><span class="sw-slider"></span></label>
+                    <span style="font-size:13px;font-weight:600">FAQ aktif</span>
+                  </div>
+                  <div class="d-flex gap-2">
+                    <button class="btn btn-sm" id="faqSaveBtn" style="background:#4f46e5;border-color:#4f46e5;color:#fff;font-weight:600;padding:6px 16px">Simpan FAQ</button>
+                    <button class="btn btn-outline-secondary btn-sm" id="faqCancelBtn">Batal</button>
+                    <button class="btn btn-outline-secondary btn-sm ms-auto" id="faqReloadBtn">Reload</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="col-lg-7">
+              <div class="card">
+                <div class="card-header d-flex align-items-center gap-2 flex-wrap">
+                  <h3 class="card-title mb-0">Daftar FAQ <span class="badge bg-secondary ms-1" id="faqCount">0</span></h3>
+                  <div class="ms-auto d-flex align-items-center gap-2">
+                    <input class="form-control form-control-sm" id="faqSearch" placeholder="Cari pertanyaan/jawaban..." style="min-width:230px">
+                    <label class="form-check m-0" style="font-size:12px">
+                      <input class="form-check-input" type="checkbox" id="faqFilterActiveOnly">
+                      <span class="form-check-label">Hanya aktif</span>
+                    </label>
+                  </div>
+                </div>
+                <div class="card-body p-0">
+                  <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                      <thead><tr><th>Pertanyaan</th><th>Jawaban</th><th>Keywords</th><th>Status</th><th style="width:120px">Aksi</th></tr></thead>
+                      <tbody id="faqRows"><tr><td colspan="5" class="text-center text-muted py-4">Memuat...</td></tr></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div class="panel" id="panel-chunks">
           <div class="row g-3">
             <div class="col-12">
@@ -570,6 +630,18 @@
                     <div class="col-6"><button class="btn btn-danger w-100 ctl" data-action="clear-cache">Clear Cache</button></div>
                     <div class="col-6"><button class="btn btn-outline-secondary w-100 ctl" data-action="diagnostics">System Diagnostics</button></div>
                   </div>
+                  <div class="mt-3 p-2" style="border:1px dashed #cbd5e1;border-radius:8px;background:#f8fafc">
+                    <div class="small fw-semibold text-muted mb-2">QA Test Mode (Knowledge + FAQ)</div>
+                    <div class="row g-2">
+                      <div class="col-6">
+                        <button class="btn btn-outline-danger w-100" id="testModeClearBtn">Backup + Kosongkan Data</button>
+                      </div>
+                      <div class="col-6">
+                        <button class="btn btn-outline-success w-100" id="testModeRestoreBtn">Restore Snapshot</button>
+                      </div>
+                    </div>
+                    <div id="testModeInfo" class="text-muted small mt-2">Snapshot terakhir: -</div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -592,8 +664,8 @@
     const TOKEN_KEY='vr_admin_token';
     const KEY_KEY='vr_admin_key';
     const $=id=>document.getElementById(id);
-    const state={faces:[],docs:[],chunkResults:[],logs:[],employees:[],visitRequests:[],runtime:null,token:'',loadedPanels:new Set(),playgroundSessionId:'',docPreviewId:''};
-    const PANEL_TITLES={dashboard:'Dashboard Operasional',faces:'Face Management',employees:'Employee Directory',docs:'Knowledge CMS',playground:'Query Playground',chunks:'Advanced Search',services:'Service Status',logs:'Visit & Visitor Ops',settings:'System Settings',control:'Control System'};
+    const state={faces:[],docs:[],faqs:[],chunkResults:[],logs:[],employees:[],visitRequests:[],runtime:null,token:'',loadedPanels:new Set(),playgroundSessionId:'',docPreviewId:'',faqEditId:'',testModeSnapshot:''};
+    const PANEL_TITLES={dashboard:'Dashboard Operasional',faces:'Face Management',employees:'Employee Directory',docs:'Knowledge CMS',faq:'FAQ Manager',playground:'Query Playground',chunks:'Advanced Search',services:'Service Status',logs:'Visit & Visitor Ops',settings:'System Settings',control:'Control System'};
 
     // Auth
     function getToken(){return state.token||localStorage.getItem(TOKEN_KEY)||'';}
@@ -699,6 +771,7 @@
       faces:()=>loadFaces(),
       employees:()=>loadEmployees(),
       docs:()=>loadDocs(),
+      faq:()=>loadFaqs(),
       playground:async()=>loadPlayground(),
       chunks:async()=>{renderChunks();},
       services:()=>loadServices(),
@@ -987,6 +1060,107 @@
       $('docPreviewContent').innerHTML=chunks.length?chunks.map((c,i)=>`<div class="mb-2"><strong>Chunk ${i+1}</strong><div class="text-muted small">${cut(c,300)}</div></div>`).join(''):'<span class="text-muted small">Preview tidak tersedia.</span>';
     }
 
+    function faqKeywordsToArray(raw){
+      const seen=new Set();
+      return String(raw||'')
+        .split(',')
+        .map(item=>item.trim())
+        .filter(Boolean)
+        .filter(item=>{
+          const key=item.toLowerCase();
+          if(seen.has(key))return false;
+          seen.add(key);
+          return true;
+        });
+    }
+
+    function faqKeywordsToText(items){
+      return (items||[]).map(item=>String(item||'').trim()).filter(Boolean).join(', ');
+    }
+
+    function resetFaqForm(){
+      state.faqEditId='';
+      $('faqEditId').value='';
+      $('faqQuestion').value='';
+      $('faqAnswer').value='';
+      $('faqKeywords').value='';
+      $('faqActive').checked=true;
+      $('faqFormTitle').textContent='Tambah FAQ';
+    }
+
+    function renderFaqs(){
+      $('faqCount').textContent=String(state.faqs.length);
+      const search=String($('faqSearch')?.value||'').trim().toLowerCase();
+      let items=state.faqs.slice();
+      if(search){
+        items=items.filter(item=>{
+          const haystack=[
+            item.question||'',
+            item.answer||'',
+            ...(item.keywords||[]),
+          ].join(' ').toLowerCase();
+          return haystack.includes(search);
+        });
+      }
+      $('faqRows').innerHTML=items.length?items.map(item=>{
+        const faqId=String(item.faq_id||'');
+        const keywords=(item.keywords||[]).map(tag=>`<span class="meta-pill">${esc(tag)}</span>`).join('');
+        const statusBadge=item.is_active
+          ? '<span class="badge bg-success">aktif</span>'
+          : '<span class="badge bg-secondary">nonaktif</span>';
+        return `<tr>`+
+          `<td><div class="fw-semibold" title="${esc(item.question||'')}">${esc(cut(item.question,120))}</div><div class="text-muted small">${dt(item.updated_at)}</div></td>`+
+          `<td class="small" title="${esc(item.answer||'')}">${esc(cut(item.answer,160))}</td>`+
+          `<td>${keywords||'<span class="text-muted small">-</span>'}</td>`+
+          `<td>${statusBadge}</td>`+
+          `<td><div class="d-flex gap-1"><button class="btn btn-sm btn-outline-secondary" data-faq-ed="${faqId}">Edit</button><button class="btn btn-sm btn-outline-danger" data-faq-del="${faqId}">Hapus</button></div></td>`+
+        `</tr>`;
+      }).join(''):'<tr><td colspan="5" class="text-center text-muted py-4">Belum ada FAQ.</td></tr>';
+    }
+
+    async function loadFaqs(){
+      const activeOnly=$('faqFilterActiveOnly')?.checked?'true':'false';
+      state.faqs=await api(`/admin/faqs?active_only=${activeOnly}`);
+      renderFaqs();
+    }
+
+    async function saveFaq(){
+      const question=$('faqQuestion').value.trim();
+      const answer=$('faqAnswer').value.trim();
+      if(!question||!answer){
+        throw new Error('Pertanyaan dan jawaban FAQ wajib diisi');
+      }
+      const payload={
+        question,
+        answer,
+        keywords:faqKeywordsToArray($('faqKeywords').value),
+        is_active:$('faqActive').checked,
+      };
+      const editId=state.faqEditId||$('faqEditId').value.trim();
+      if(editId){
+        await api(`/admin/faqs/${encodeURIComponent(editId)}`,'PUT',payload);
+        toast('✓ FAQ diperbarui');
+      }else{
+        await api('/admin/faqs','POST',payload);
+        toast('✓ FAQ ditambahkan');
+      }
+      resetFaqForm();
+      await loadFaqs();
+    }
+
+    function startFaqEdit(faqId){
+      const item=state.faqs.find(x=>String(x.faq_id)===String(faqId));
+      if(!item)return;
+      state.faqEditId=String(item.faq_id);
+      $('faqEditId').value=state.faqEditId;
+      $('faqQuestion').value=item.question||'';
+      $('faqAnswer').value=item.answer||'';
+      $('faqKeywords').value=faqKeywordsToText(item.keywords||[]);
+      $('faqActive').checked=!!item.is_active;
+      $('faqFormTitle').textContent='Edit FAQ';
+      document.getElementById('panel-faq').querySelector('.card').scrollIntoView({behavior:'smooth',block:'start'});
+    }
+
     function renderChunks(){
       const items=state.chunkResults||[];
       $('chunkCount').textContent=String(items.length);
@@ -1083,7 +1257,33 @@
     }
 
     function renderApiBox(){
-      $('apiBox').textContent=['POST /admin/auth/login   {admin_key}','GET  /admin/auth/verify   Bearer <token>','','GET  /admin/dashboard/overview','GET  /admin/analytics/runtime','POST /admin/playground/query {query,session_id?}','GET  /admin/visitor-logs?date_from=&date_to=','GET  /admin/visit-requests?limit=100','GET  /admin/whatsapp/retry-status','POST /admin/whatsapp/retry-now','GET  /admin/employees?active_only=false','POST /admin/employees     {display_name,department,whatsapp_number,is_active}','PUT  /admin/employees/{id}','DEL  /admin/employees/{id}','GET  /admin/faces','POST /admin/faces         multipart','PUT  /admin/faces/{id}    {display_name}','DEL  /admin/faces/{id}','GET  /admin/documents','POST /admin/documents     multipart+metadata','GET  /admin/documents/{id}/preview','DEL  /admin/documents/{id}','POST /knowledge/search    {query,top_k}','GET  /admin/services/status','GET  /admin/settings','PUT  /admin/settings','POST /admin/control/{action}'].join('\n');
+      $('apiBox').textContent=['POST /admin/auth/login   {admin_key}','GET  /admin/auth/verify   Bearer <token>','','GET  /admin/dashboard/overview','GET  /admin/analytics/runtime','POST /admin/playground/query {query,session_id?}','GET  /admin/visitor-logs?date_from=&date_to=','GET  /admin/visit-requests?limit=100','GET  /admin/whatsapp/retry-status','POST /admin/whatsapp/retry-now','GET  /admin/employees?active_only=false','POST /admin/employees     {display_name,department,whatsapp_number,is_active}','PUT  /admin/employees/{id}','DEL  /admin/employees/{id}','GET  /admin/faqs?active_only=false','POST /admin/faqs          {question,answer,keywords[],is_active}','PUT  /admin/faqs/{id}','DEL  /admin/faqs/{id}','POST /admin/test-mode/backup-clear','POST /admin/test-mode/restore {snapshot_file?}','GET  /admin/faces','POST /admin/faces         multipart','PUT  /admin/faces/{id}    {display_name}','DEL  /admin/faces/{id}','GET  /admin/documents','POST /admin/documents     multipart+metadata','GET  /admin/documents/{id}/preview','DEL  /admin/documents/{id}','POST /knowledge/search    {query,top_k}','GET  /admin/services/status','GET  /admin/settings','PUT  /admin/settings','POST /admin/control/{action}'].join('\n');
+    }
+
+    function setTestModeInfo(text){
+      if(!$('testModeInfo'))return;
+      $('testModeInfo').textContent=text||'Snapshot terakhir: -';
+    }
+
+    async function testModeBackupClear(){
+      const ok=confirm('Backup lalu kosongkan semua data Knowledge Documents + FAQ?\nGunakan untuk QA mode tanpa knowledge.');
+      if(!ok)return;
+      const res=await api('/admin/test-mode/backup-clear','POST',{});
+      state.testModeSnapshot=res.snapshot_file||'';
+      setTestModeInfo(`Snapshot terakhir: ${state.testModeSnapshot} | before D:${res.before.documents} F:${res.before.faqs} -> after D:${res.after.documents} F:${res.after.faqs}`);
+      toast(`Test mode aktif. Data dikosongkan (docs ${res.after.documents}, faq ${res.after.faqs}).`);
+      await Promise.allSettled([loadDocs(),loadFaqs(),loadDash(),loadServices()]);
+    }
+
+    async function testModeRestore(){
+      const ok=confirm('Restore data Knowledge + FAQ dari snapshot test mode terakhir?');
+      if(!ok)return;
+      const payload=state.testModeSnapshot?{snapshot_file:state.testModeSnapshot}:{};
+      const res=await api('/admin/test-mode/restore','POST',payload);
+      state.testModeSnapshot=res.snapshot_file||state.testModeSnapshot;
+      setTestModeInfo(`Snapshot terakhir: ${state.testModeSnapshot} | restored D:${res.restored.documents} F:${res.restored.faqs}`);
+      toast(`Restore selesai. docs ${res.after.documents}, faq ${res.after.faqs}.`);
+      await Promise.allSettled([loadDocs(),loadFaqs(),loadDash(),loadServices()]);
     }
 
     // Control
@@ -1155,6 +1355,24 @@
             .catch(err=>toast(err.message,true));
         }
       });
+      $('faqSaveBtn').addEventListener('click',()=>saveFaq().catch(e=>toast(e.message,true)));
+      $('faqCancelBtn').addEventListener('click',resetFaqForm);
+      $('faqReloadBtn').addEventListener('click',()=>loadFaqs().catch(e=>toast(e.message,true)));
+      $('faqSearch').addEventListener('input',renderFaqs);
+      $('faqFilterActiveOnly').addEventListener('change',()=>loadFaqs().catch(e=>toast(e.message,true)));
+      $('faqRows').addEventListener('click',e=>{
+        const ed=e.target.closest('[data-faq-ed]');
+        const del=e.target.closest('[data-faq-del]');
+        if(ed){
+          startFaqEdit(ed.dataset.faqEd);
+        }
+        if(del){
+          if(!confirm('Hapus FAQ ini?'))return;
+          api(`/admin/faqs/${encodeURIComponent(del.dataset.faqDel)}`,'DELETE')
+            .then(()=>{toast('FAQ dihapus');if(state.faqEditId===String(del.dataset.faqDel))resetFaqForm();return loadFaqs();})
+            .catch(err=>toast(err.message,true));
+        }
+      });
       $('docUploadBtn').addEventListener('click',()=>uploadDoc().catch(e=>toast(e.message,true)));
       $('docReloadBtn').addEventListener('click',()=>loadDocs().catch(e=>toast(e.message,true)));
       $('docRows').addEventListener('click',e=>{
@@ -1187,6 +1405,8 @@
       $('setReloadBtn').addEventListener('click',()=>loadSettings().catch(e=>toast(e.message,true)));
       $('serviceReloadBtn').addEventListener('click',()=>loadServices().catch(e=>toast(e.message,true)));
       document.querySelectorAll('.ctl').forEach(b=>b.addEventListener('click',()=>runControl(b.dataset.action).catch(e=>toast(e.message,true))));
+      $('testModeClearBtn').addEventListener('click',()=>testModeBackupClear().catch(e=>toast(e.message,true)));
+      $('testModeRestoreBtn').addEventListener('click',()=>testModeRestore().catch(e=>toast(e.message,true)));
     }
 
     async function init(){

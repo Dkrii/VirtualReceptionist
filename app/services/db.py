@@ -95,6 +95,31 @@ class DatabaseService(Protocol):
     async def delete_employee(self, employee_id: str) -> None:
         ...
 
+    async def add_faq(
+        self,
+        question: str,
+        answer: str,
+        keywords: list[str] | None = None,
+        is_active: bool = True,
+    ) -> dict:
+        ...
+
+    async def list_faqs(self, active_only: bool = False) -> list[dict]:
+        ...
+
+    async def update_faq(
+        self,
+        faq_id: int,
+        question: str | None = None,
+        answer: str | None = None,
+        keywords: list[str] | None = None,
+        is_active: bool | None = None,
+    ) -> dict:
+        ...
+
+    async def delete_faq(self, faq_id: int) -> None:
+        ...
+
     async def session_count(self) -> int:
         ...
 
@@ -208,8 +233,10 @@ class InMemoryDatabaseService:
         self._call_logs: list[dict[str, str]] = []
         self._visit_requests: list[dict[str, str | None]] = []
         self._employees: dict[str, dict[str, str | bool]] = {}
+        self._faqs: dict[int, dict] = {}
         self._documents: dict[int, dict] = {}
         self._doc_chunks: list[dict] = []
+        self._faq_id_seq: int = 0
         self._doc_id_seq: int = 0
         self._chunk_id_seq: int = 0
         self._face_profiles: dict[str, dict] = {}
@@ -407,6 +434,72 @@ class InMemoryDatabaseService:
         if employee_id not in self._employees:
             raise ValueError("employee not found")
         self._employees.pop(employee_id, None)
+
+    async def add_faq(
+        self,
+        question: str,
+        answer: str,
+        keywords: list[str] | None = None,
+        is_active: bool = True,
+    ) -> dict:
+        self._faq_id_seq += 1
+        faq_id = self._faq_id_seq
+        now = utc_now().isoformat()
+        normalized_keywords = [
+            str(item).strip()
+            for item in (keywords or [])
+            if str(item).strip()
+        ]
+        record = {
+            "faq_id": faq_id,
+            "question": question,
+            "answer": answer,
+            "keywords": normalized_keywords,
+            "is_active": bool(is_active),
+            "created_at": now,
+            "updated_at": now,
+        }
+        self._faqs[faq_id] = record
+        return dict(record)
+
+    async def list_faqs(self, active_only: bool = False) -> list[dict]:
+        items = [dict(item) for item in self._faqs.values()]
+        if active_only:
+            items = [item for item in items if bool(item.get("is_active", False))]
+        items.sort(key=lambda item: str(item.get("updated_at", "")), reverse=True)
+        return items
+
+    async def update_faq(
+        self,
+        faq_id: int,
+        question: str | None = None,
+        answer: str | None = None,
+        keywords: list[str] | None = None,
+        is_active: bool | None = None,
+    ) -> dict:
+        existing = self._faqs.get(int(faq_id))
+        if existing is None:
+            raise ValueError("faq not found")
+        if question is not None:
+            existing["question"] = question
+        if answer is not None:
+            existing["answer"] = answer
+        if keywords is not None:
+            existing["keywords"] = [
+                str(item).strip()
+                for item in keywords
+                if str(item).strip()
+            ]
+        if is_active is not None:
+            existing["is_active"] = bool(is_active)
+        existing["updated_at"] = utc_now().isoformat()
+        return dict(existing)
+
+    async def delete_faq(self, faq_id: int) -> None:
+        key = int(faq_id)
+        if key not in self._faqs:
+            raise ValueError("faq not found")
+        self._faqs.pop(key, None)
 
     async def session_count(self) -> int:
         return len(self._sessions)
@@ -1233,6 +1326,133 @@ class PostgresDatabaseService:
         if row is None:
             raise ValueError("employee not found")
 
+    async def add_faq(
+        self,
+        question: str,
+        answer: str,
+        keywords: list[str] | None = None,
+        is_active: bool = True,
+    ) -> dict:
+        await self._ensure_pool()
+        assert self._pool is not None
+        normalized_keywords = [
+            str(item).strip()
+            for item in (keywords or [])
+            if str(item).strip()
+        ]
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                INSERT INTO faqs (question, answer, keywords, is_active)
+                VALUES ($1, $2, $3::TEXT[], $4)
+                RETURNING faq_id, question, answer, keywords, is_active, created_at, updated_at;
+                """,
+                question,
+                answer,
+                normalized_keywords,
+                is_active,
+            )
+        if row is None:
+            raise RuntimeError("failed to insert faq")
+        return {
+            "faq_id": int(row["faq_id"]),
+            "question": str(row["question"]),
+            "answer": str(row["answer"]),
+            "keywords": [str(item) for item in (row["keywords"] or [])],
+            "is_active": bool(row["is_active"]),
+            "created_at": row["created_at"].isoformat(),
+            "updated_at": row["updated_at"].isoformat(),
+        }
+
+    async def list_faqs(self, active_only: bool = False) -> list[dict]:
+        await self._ensure_pool()
+        assert self._pool is not None
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT faq_id, question, answer, keywords, is_active, created_at, updated_at
+                FROM faqs
+                WHERE ($1::boolean = FALSE OR is_active = TRUE)
+                ORDER BY updated_at DESC, faq_id DESC;
+                """,
+                active_only,
+            )
+        return [
+            {
+                "faq_id": int(row["faq_id"]),
+                "question": str(row["question"]),
+                "answer": str(row["answer"]),
+                "keywords": [str(item) for item in (row["keywords"] or [])],
+                "is_active": bool(row["is_active"]),
+                "created_at": row["created_at"].isoformat(),
+                "updated_at": row["updated_at"].isoformat(),
+            }
+            for row in rows
+        ]
+
+    async def update_faq(
+        self,
+        faq_id: int,
+        question: str | None = None,
+        answer: str | None = None,
+        keywords: list[str] | None = None,
+        is_active: bool | None = None,
+    ) -> dict:
+        await self._ensure_pool()
+        assert self._pool is not None
+        normalized_keywords = None
+        if keywords is not None:
+            normalized_keywords = [
+                str(item).strip()
+                for item in keywords
+                if str(item).strip()
+            ]
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE faqs
+                SET
+                    question = COALESCE($2, question),
+                    answer = COALESCE($3, answer),
+                    keywords = COALESCE($4::TEXT[], keywords),
+                    is_active = COALESCE($5, is_active),
+                    updated_at = NOW()
+                WHERE faq_id = $1
+                RETURNING faq_id, question, answer, keywords, is_active, created_at, updated_at;
+                """,
+                int(faq_id),
+                question,
+                answer,
+                normalized_keywords,
+                is_active,
+            )
+        if row is None:
+            raise ValueError("faq not found")
+        return {
+            "faq_id": int(row["faq_id"]),
+            "question": str(row["question"]),
+            "answer": str(row["answer"]),
+            "keywords": [str(item) for item in (row["keywords"] or [])],
+            "is_active": bool(row["is_active"]),
+            "created_at": row["created_at"].isoformat(),
+            "updated_at": row["updated_at"].isoformat(),
+        }
+
+    async def delete_faq(self, faq_id: int) -> None:
+        await self._ensure_pool()
+        assert self._pool is not None
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                DELETE FROM faqs
+                WHERE faq_id = $1
+                RETURNING faq_id;
+                """,
+                int(faq_id),
+            )
+        if row is None:
+            raise ValueError("faq not found")
+
     async def session_count(self) -> int:
         await self._ensure_pool()
         assert self._pool is not None
@@ -1814,6 +2034,16 @@ class PostgresDatabaseService:
                         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                     );
 
+                    CREATE TABLE IF NOT EXISTS faqs (
+                        faq_id BIGSERIAL PRIMARY KEY,
+                        question TEXT NOT NULL,
+                        answer TEXT NOT NULL,
+                        keywords TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+                        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    );
+
                     CREATE INDEX IF NOT EXISTS idx_messages_session_created_at
                         ON messages(session_id, created_at);
 
@@ -1825,6 +2055,9 @@ class PostgresDatabaseService:
 
                     CREATE INDEX IF NOT EXISTS idx_visit_requests_session_created_at
                         ON visit_requests(session_id, created_at);
+
+                    CREATE INDEX IF NOT EXISTS idx_faqs_active_updated
+                        ON faqs(is_active, updated_at DESC);
 
                     CREATE TABLE IF NOT EXISTS knowledge_documents (
                         doc_id BIGSERIAL PRIMARY KEY,
@@ -1878,6 +2111,24 @@ class PostgresDatabaseService:
 
             # Best-effort pgvector setup. Keep startup resilient if DB role cannot create extension.
             try:
+                await conn.execute(
+                    """
+                    ALTER TABLE faqs
+                    ADD COLUMN IF NOT EXISTS keywords TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];
+                    """
+                )
+                await conn.execute(
+                    """
+                    ALTER TABLE faqs
+                    ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+                    """
+                )
+                await conn.execute(
+                    """
+                    ALTER TABLE faqs
+                    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+                    """
+                )
                 await conn.execute(
                     """
                     ALTER TABLE knowledge_documents

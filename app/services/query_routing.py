@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime as _dt
 import re
 from dataclasses import dataclass
 from typing import Callable
@@ -151,6 +152,22 @@ class QueryRoutingService:
         return False
 
     def intent_shortcut_output(self, classification: IntentClassification) -> IntentOutput | None:
+        if classification.category == IntentCategory.GREETING:
+            greeting_from_faq = self.knowledge.lookup_faq_answer(classification.raw_text, top_k=8)
+            if greeting_from_faq:
+                return IntentOutput(
+                    response=self._render_faq_greeting(greeting_from_faq),
+                    intent=IntentType.REQUEST_GENERAL_INFO,
+                    target_employee=None,
+                )
+            return IntentOutput(
+                response=(
+                    f"Selamat {self._time_of_day()}. Selamat datang di {self.knowledge.company_name}. "
+                    "Ada yang bisa saya bantu?"
+                ),
+                intent=IntentType.REQUEST_GENERAL_INFO,
+                target_employee=None,
+            )
         if classification.category == IntentCategory.END_SESSION:
             return IntentOutput(
                 response="Terima kasih. Sesi akan saya akhiri.",
@@ -411,6 +428,26 @@ class QueryRoutingService:
         if not lowered:
             return False
         return any(marker in lowered for marker in self.FOLLOWUP_COMPARATIVE_MARKERS)
+
+    @staticmethod
+    def _time_of_day() -> str:
+        wib = _dt.timezone(_dt.timedelta(hours=7))
+        hour = _dt.datetime.now(wib).hour
+        if 5 <= hour < 11:
+            return "pagi"
+        if 11 <= hour < 15:
+            return "siang"
+        if 15 <= hour < 18:
+            return "sore"
+        return "malam"
+
+    def _render_faq_greeting(self, text: str) -> str:
+        rendered = str(text or "").strip()
+        if not rendered:
+            return rendered
+        rendered = rendered.replace("{time_of_day}", self._time_of_day())
+        rendered = rendered.replace("{company_name}", self.knowledge.company_name)
+        return rendered
 
     def _has_location_hint(self, text: str) -> bool:
         lowered = (text or "").lower()

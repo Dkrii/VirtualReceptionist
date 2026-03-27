@@ -1,0 +1,37 @@
+Direktori Fasilitas Gedung (Dummy)
+
+Gambaran Umum:
+Dokumen ini berisi peta fasilitas internal untuk keperluan uji kiosk virtual receptionist. Informasi disusun per lantai agar sistem dapat menjawab pertanyaan arah, lokasi ruangan, dan fasilitas umum dengan konteks yang jelas.
+
+Lantai Dasar dan Akses Masuk:
+Area masuk utama berada di sisi timur gedung. Pos keamanan berada dekat gerbang utama untuk pemeriksaan awal tamu. Dari pintu utama, tamu akan menemukan lobby utama, area tunggu, dan meja resepsionis. Jalur prioritas untuk tamu berkebutuhan khusus tersedia dari pintu utama ke area resepsionis dan lift.
+
+Lantai 1:
+- Lobby utama dan resepsionis berada di lantai 1.
+- Toilet umum pengunjung berada di sisi kanan lobby dekat area tunggu.
+- Ruang meeting A berada di koridor timur lantai 1.
+- Pos keamanan internal berada dekat akses pintu utama.
+- Ruang tunggu tamu tambahan berada di sisi selatan, berdekatan dengan meja informasi.
+- Titik kumpul evakuasi sementara berada di dekat pintu keluar utara.
+
+Lantai 2:
+- Kantin karyawan berada di lantai 2, dekat ruang meeting B.
+- Musala berada di sisi barat lantai 2, berseberangan dengan pantry.
+- Ruang HR dan ruang Finance berada di zona kantor lantai 2.
+- Ruang IT support berada di sisi timur koridor utama lantai 2.
+- Toilet karyawan berada di tengah koridor, tidak jauh dari area pantry.
+
+Lantai 3:
+- Area Engineering dan Quality Assurance berada di lantai 3.
+- Ruang rapat teknis berada di sisi utara lantai 3.
+- Ruang arsip dokumen berada di area terbatas dan hanya dapat diakses petugas berwenang.
+- Ruang pelatihan internal digunakan untuk briefing, onboarding, dan sesi sosialisasi prosedur.
+
+Panduan Arah Detail:
+Jika tamu mencari toilet umum, arahkan ke lobby lantai 1 sisi kanan area tunggu. Jika tamu mencari kantin, arahkan ke lift atau tangga utama menuju lantai 2, lalu ikuti papan penunjuk ke area makan karyawan. Jika tamu mencari musala, dari lift lantai 2 belok kiri ke koridor barat sampai menemukan pantry, kemudian musala berada tepat berseberangan. Jika tamu mencari ruang HR atau Finance, arahkan ke zona kantor lantai 2 dengan mengikuti signage departemen.
+
+Rute Alternatif dan Catatan Operasional:
+Pada jam sibuk makan siang, koridor menuju kantin dapat lebih padat dari biasanya. Resepsionis dapat menyarankan jalur alternatif melalui koridor tengah untuk menghindari penumpukan antrean. Jika lift dalam perawatan, tamu dapat menggunakan tangga utama di sisi timur lobby. Untuk tamu berkebutuhan akses khusus, petugas keamanan siap membantu pendampingan dari area resepsionis ke tujuan.
+
+Catatan Uji:
+Dokumen ini dibuat untuk menguji pertanyaan lokasi seperti "toilet di mana", "kantin di lantai berapa", "musala di mana", "ruang HR di mana", "IT support di mana", dan "rute tercepat ke meeting room". Konten sengaja diperpanjang agar proses chunking menghasilkan beberapa chunk dengan topik lokasi berbeda sehingga kualitas retrieval dapat dievaluasi dengan lebih akurat.

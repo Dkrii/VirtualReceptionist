@@ -898,6 +898,8 @@ class VirtualReceptionistOrchestrator:
         try:
             chunks = await self.db.get_all_chunks()
             self.knowledge.load_chunks(chunks)
+            faq_rows = await self.db.list_faqs(active_only=True)
+            self.knowledge.load_faq_entries(faq_rows)
             # Clear every fast-path layer so new/removed knowledge is reflected
             # immediately in kiosk replies and admin playground output.
             self.fast_path.clear_all()
@@ -1170,6 +1172,21 @@ class VirtualReceptionistOrchestrator:
         elif not re.search(r"[.!?]$", cleaned):
             cleaned = cleaned + "."
         return cleaned
+
+    def _render_faq_response(
+        self,
+        text: str,
+        *,
+        visitor_name: str | None = None,
+    ) -> str:
+        rendered = str(text or "").strip()
+        if not rendered:
+            return rendered
+        rendered = rendered.replace("{company_name}", self.settings.company_name)
+        rendered = rendered.replace("{time_of_day}", self._time_of_day())
+        if visitor_name:
+            rendered = rendered.replace("{name}", self._format_recognized_name(visitor_name))
+        return rendered
 
     @staticmethod
     def _clean_grounded_sentence(text: str) -> str:
@@ -2567,6 +2584,10 @@ class VirtualReceptionistOrchestrator:
                         hits=1,
                         detail=f"query={resolved_query[:120]}",
                     )
+                    direct_faq_answer = self._render_faq_response(
+                        direct_faq_answer,
+                        visitor_name=session.visitor_name,
+                    )
                     direct_faq_answer = self._naturalize_response(direct_faq_answer, company_context=True)
                     if fastpath_enabled and normalized_query:
                         self.fast_path.set_l1(
@@ -3330,6 +3351,7 @@ class VirtualReceptionistOrchestrator:
             else:
                 direct_faq_answer = self.knowledge.lookup_faq_answer(resolved_query, top_k=8)
                 if direct_faq_answer:
+                    direct_faq_answer = self._render_faq_response(direct_faq_answer)
                     preview_response = self._naturalize_response(direct_faq_answer, company_context=True)
                 else:
                     retrieval_query = self._expand_retrieval_query(resolved_query, query_analysis.intent_name)

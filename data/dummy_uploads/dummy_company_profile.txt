@@ -1,0 +1,32 @@
+PT Akebono Brake Astra Indonesia (Dummy Profile)
+
+Ringkasan Perusahaan:
+PT Akebono Brake Astra Indonesia adalah perusahaan manufaktur komponen sistem pengereman otomotif. Dokumen ini adalah data dummy untuk pengujian fitur upload, chunking, retrieval, dan generation pada kiosk virtual receptionist. Isi dokumen meniru format profil perusahaan internal, sehingga sistem dapat diuji untuk pertanyaan seputar profil umum, nilai perusahaan, produk utama, dan arah pengembangan bisnis.
+
+Sejarah Singkat:
+Perusahaan didirikan untuk memenuhi kebutuhan komponen rem kendaraan roda empat dengan standar kualitas tinggi. Dalam perjalanannya, perusahaan mengembangkan proses produksi yang menggabungkan disiplin manufaktur, kontrol mutu berlapis, dan budaya keselamatan kerja. Unit produksi secara bertahap memperluas kapasitas untuk melayani pasar domestik dan mendukung rantai pasok regional.
+
+Visi:
+Menjadi mitra manufaktur sistem pengereman yang andal, aman, dan berkelanjutan untuk kebutuhan industri otomotif nasional dan regional.
+
+Misi:
+1. Menjaga kualitas produk melalui proses produksi yang konsisten dan terukur.
+2. Mengutamakan keselamatan kerja dalam setiap aktivitas operasional.
+3. Meningkatkan kompetensi karyawan melalui pelatihan yang berkelanjutan.
+4. Menjalin kolaborasi yang sehat dengan pelanggan, pemasok, dan pemangku kepentingan.
+5. Menjalankan perbaikan berkesinambungan berbasis data operasional.
+
+Produk dan Layanan:
+Produk utama perusahaan meliputi brake pad, brake shoe, dan komponen pendukung sistem pengereman. Produk dirancang untuk memenuhi kebutuhan kendaraan penumpang dan komersial ringan. Setiap batch produksi melalui inspeksi awal, inspeksi proses, serta inspeksi akhir sebelum dikirim. Tim teknis juga mendukung kegiatan analisis masalah kualitas dan tindak lanjut perbaikan agar performa produk tetap stabil.
+
+Nilai Kerja:
+Budaya kerja menekankan disiplin, kolaborasi lintas fungsi, komunikasi yang jelas, dan kepedulian terhadap keselamatan. Karyawan didorong untuk menyampaikan ide perbaikan proses, mencegah pemborosan, serta menjaga ketertiban area kerja. Nilai kerja ini dijadikan dasar evaluasi harian, pembinaan supervisor, dan pengembangan kompetensi jangka menengah.
+
+Komitmen Mutu dan Keselamatan:
+Perusahaan menerapkan prinsip quality first dan safety first pada kegiatan produksi maupun area pendukung. Program keselamatan mencakup briefing awal shift, audit kepatuhan APD, simulasi keadaan darurat, dan penanganan laporan near miss. Program mutu mencakup kontrol parameter proses, verifikasi spesifikasi bahan baku, serta review temuan pelanggan untuk mencegah pengulangan masalah.
+
+Kolaborasi dan Pengembangan:
+Hubungan dengan pelanggan, pemasok, dan mitra logistik dikelola melalui komunikasi rutin dan evaluasi performa berkala. Area pengembangan saat ini berfokus pada peningkatan efisiensi energi, digitalisasi pelaporan produksi, dan penguatan kemampuan analisis data pada tim operasional. Perusahaan juga mendukung pengembangan talenta melalui pelatihan internal, mentoring, dan program pembelajaran lintas departemen.
+
+Catatan Uji:
+Konten ini sengaja diperpanjang agar mesin chunking menghasilkan beberapa potongan konteks. Tim QA dapat menguji apakah sistem tetap memberikan jawaban relevan ketika pertanyaan pengguna membahas profil perusahaan, sejarah, visi misi, produk, nilai kerja, mutu, keselamatan, dan kolaborasi.

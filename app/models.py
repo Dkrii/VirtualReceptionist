@@ -286,6 +286,30 @@ class EmployeeOut(BaseModel):
     updated_at: str
 
 
+class FAQCreate(BaseModel):
+    question: str = Field(min_length=3, max_length=500)
+    answer: str = Field(min_length=2, max_length=4000)
+    keywords: list[str] = Field(default_factory=list)
+    is_active: bool = True
+
+
+class FAQUpdate(BaseModel):
+    question: Optional[str] = Field(default=None, min_length=3, max_length=500)
+    answer: Optional[str] = Field(default=None, min_length=2, max_length=4000)
+    keywords: Optional[list[str]] = None
+    is_active: Optional[bool] = None
+
+
+class FAQOut(BaseModel):
+    faq_id: int
+    question: str
+    answer: str
+    keywords: list[str] = Field(default_factory=list)
+    is_active: bool
+    created_at: str
+    updated_at: str
+
+
 class VisitRequestOut(BaseModel):
     request_id: str
     session_id: str

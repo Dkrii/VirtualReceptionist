@@ -104,6 +104,47 @@ _COMMON_SUFFIXES: tuple[str, ...] = (
     "i",
 )
 
+_TOKEN_CANONICAL_MAP: dict[str, str] = {
+    "mushola": "musala",
+    "musolla": "musala",
+    "musholla": "musala",
+    "musolah": "musala",
+    "wc": "toilet",
+    "restroom": "toilet",
+    "kamar": "toilet",
+    "kecil": "toilet",
+}
+
+_FAQ_GENERIC_TOKENS: frozenset[str] = frozenset(
+    {
+        "di",
+        "mana",
+        "dimana",
+        "lokasi",
+        "alamat",
+        "tempat",
+        "letak",
+        "arah",
+        "berada",
+        "apa",
+        "apakah",
+        "bagaimana",
+        "berapa",
+        "kapan",
+        "yang",
+        "dan",
+        "atau",
+        "untuk",
+        "dengan",
+        "tolong",
+        "mohon",
+        "bisa",
+        "boleh",
+        "ini",
+        "itu",
+    }
+)
+
 
 class KnowledgeBaseService:
     def __init__(
@@ -118,6 +159,7 @@ class KnowledgeBaseService:
         self._doc_chunks: list[tuple[int, int, str, str, int]] = []
         self._chunk_lookup: dict[tuple[int, int], tuple[str, str]] = {}
         self._bm25_index = None
+        self._faq_entries: list[dict[str, object]] = []
 
         self._info_triggers = {
             "jam",
@@ -289,11 +331,94 @@ class KnowledgeBaseService:
         )
 
     def lookup_faq_answer(self, user_text: str, top_k: int = 8) -> str | None:
-        rows = self.search_chunks(user_text, top_k=max(3, int(top_k)))
+        query_tokens = set(self._expand_query_tokens(self._tokenize(user_text)))
+        if not query_tokens:
+            return None
+
+        # Prefer dedicated FAQ records managed from admin panel.
+        direct_answer = self._lookup_static_faq_entries(user_text, query_tokens)
+        if direct_answer:
+            return direct_answer
+
+        # Backward compatible fallback: parse Q/A pattern from uploaded chunks.
+        return self._lookup_chunk_qa_answer(user_text, query_tokens, top_k=max(3, int(top_k)))
+
+    def _lookup_static_faq_entries(
+        self,
+        user_text: str,
+        query_tokens: set[str],
+    ) -> str | None:
+        if not self._faq_entries:
+            return None
+
+        query_core_tokens = self._meaningful_faq_tokens(query_tokens)
+        query_entities = self._extract_entity_tokens(user_text)
+        if not query_core_tokens and not query_entities:
+            return None
+
+        best_score = -1.0
+        best_answer: str | None = None
+        lowered_query = user_text.strip().lower()
+
+        for entry in self._faq_entries:
+            question = str(entry.get("question") or "").strip()
+            answer = str(entry.get("answer") or "").strip()
+            if not question or not answer:
+                continue
+
+            question_tokens = set(entry.get("question_tokens") or [])
+            keyword_tokens = set(entry.get("keyword_tokens") or [])
+            question_core_tokens = set(entry.get("question_core_tokens") or [])
+            answer_core_tokens = set(entry.get("answer_core_tokens") or [])
+            keyword_core_tokens = set(entry.get("keyword_core_tokens") or [])
+            entity_tokens = set(entry.get("entity_tokens") or [])
+
+            entity_overlap = len(query_entities.intersection(entity_tokens))
+            if query_entities and entity_overlap == 0:
+                continue
+
+            q_overlap = len(query_core_tokens.intersection(question_core_tokens))
+            a_overlap = len(query_core_tokens.intersection(answer_core_tokens))
+            k_overlap = len(query_core_tokens.intersection(keyword_core_tokens))
+            generic_q_overlap = len(query_tokens.intersection(question_tokens.union(keyword_tokens))) - q_overlap
+
+            score = float(
+                (entity_overlap * 6.0)
+                + (q_overlap * 2.4)
+                + (k_overlap * 1.8)
+                + (a_overlap * 0.6)
+                + (max(0, generic_q_overlap) * 0.1)
+            )
+
+            lowered_question = question.lower()
+            if lowered_query and lowered_query in lowered_question:
+                score += 2.2
+            if lowered_query and lowered_question in lowered_query:
+                score += 1.5
+
+            if score > best_score:
+                best_score = score
+                best_answer = answer
+
+        if best_score <= 0.0:
+            return None
+        return best_answer
+
+    def _lookup_chunk_qa_answer(
+        self,
+        user_text: str,
+        query_tokens: set[str],
+        top_k: int,
+    ) -> str | None:
+        query_core_tokens = self._meaningful_faq_tokens(query_tokens)
+        query_entities = self._extract_entity_tokens(user_text)
+        if not query_core_tokens and not query_entities:
+            return None
+
+        rows = self.search_chunks(user_text, top_k=top_k)
         if not rows:
             return None
 
-        query_tokens = set(self._expand_query_tokens(self._tokenize(user_text)))
         best_score = -1.0
         best_answer: str | None = None
 
@@ -311,12 +436,24 @@ class KnowledgeBaseService:
 
                 question_tokens = set(self._expand_query_tokens(self._tokenize(question)))
                 answer_tokens = set(self._expand_query_tokens(self._tokenize(answer)))
-                q_overlap = len(query_tokens.intersection(question_tokens))
-                a_overlap = len(query_tokens.intersection(answer_tokens))
+                question_entities = self._extract_entity_tokens(question)
+                answer_entities = self._extract_entity_tokens(answer)
+                entity_overlap = len(query_entities.intersection(question_entities.union(answer_entities)))
+                if query_entities and entity_overlap == 0:
+                    continue
 
-                score = float((q_overlap * 2) + a_overlap)
+                q_overlap = len(query_core_tokens.intersection(self._meaningful_faq_tokens(question_tokens)))
+                a_overlap = len(query_core_tokens.intersection(self._meaningful_faq_tokens(answer_tokens)))
+                generic_q_overlap = len(query_tokens.intersection(question_tokens)) - q_overlap
+
+                score = float(
+                    (entity_overlap * 6.0)
+                    + (q_overlap * 2.2)
+                    + (a_overlap * 0.8)
+                    + (max(0, generic_q_overlap) * 0.1)
+                )
                 if user_text.strip().lower() in question.lower():
-                    score += 1.5
+                    score += 1.8
 
                 if score > best_score:
                     best_score = score
@@ -352,9 +489,10 @@ class KnowledgeBaseService:
         entities: list[str] = []
         seen: set[str] = set()
         for token in tokens:
-            if token in _ENTITY_TERMS and token not in seen:
-                seen.add(token)
-                entities.append(token)
+            normalized = self._canonicalize_token(token)
+            if normalized in _ENTITY_TERMS and normalized not in seen:
+                seen.add(normalized)
+                entities.append(normalized)
         return entities
 
     def extract_primary_entity(self, user_text: str) -> str | None:
@@ -399,6 +537,47 @@ class KnowledgeBaseService:
         return max(0.0, min(1.0, confidence))
 
     # Document chunk BM25
+    def load_faq_entries(self, entries: list[dict]) -> None:
+        normalized: list[dict[str, object]] = []
+        for item in entries:
+            question = re.sub(r"\s+", " ", str(item.get("question") or "").strip())
+            answer = re.sub(r"\s+", " ", str(item.get("answer") or "").strip())
+            if not question or not answer:
+                continue
+            keywords_raw = item.get("keywords") or []
+            if isinstance(keywords_raw, str):
+                keywords_raw = [segment.strip() for segment in keywords_raw.split(",")]
+            keywords = [
+                str(value).strip()
+                for value in keywords_raw
+                if str(value).strip()
+            ]
+            keyword_tokens: set[str] = set()
+            for keyword in keywords:
+                keyword_tokens.update(self._expand_query_tokens(self._tokenize(keyword)))
+            question_tokens = set(self._expand_query_tokens(self._tokenize(question)))
+            answer_tokens = set(self._expand_query_tokens(self._tokenize(answer)))
+            entity_tokens = self._extract_entity_tokens(question)
+            entity_tokens.update(self._extract_entity_tokens(answer))
+            for keyword in keywords:
+                entity_tokens.update(self._extract_entity_tokens(keyword))
+            normalized.append(
+                {
+                    "faq_id": int(item.get("faq_id") or 0),
+                    "question": question,
+                    "answer": answer,
+                    "keywords": keywords,
+                    "question_tokens": question_tokens,
+                    "answer_tokens": answer_tokens,
+                    "question_core_tokens": self._meaningful_faq_tokens(question_tokens),
+                    "answer_core_tokens": self._meaningful_faq_tokens(answer_tokens),
+                    "keyword_tokens": keyword_tokens,
+                    "keyword_core_tokens": self._meaningful_faq_tokens(keyword_tokens),
+                    "entity_tokens": entity_tokens,
+                }
+            )
+        self._faq_entries = normalized
+
     def load_chunks(self, chunks: list[tuple[int, int, str, str, int]]) -> None:
         self._doc_chunks = chunks
         self._chunk_lookup = {}
@@ -526,6 +705,11 @@ class KnowledgeBaseService:
         return re.findall(r"[a-zA-Z0-9]+", text.lower())
 
     @staticmethod
+    def _canonicalize_token(token: str) -> str:
+        lowered = str(token or "").strip().lower()
+        return _TOKEN_CANONICAL_MAP.get(lowered, lowered)
+
+    @staticmethod
     def _stem_token(token: str) -> str:
         for suffix in _COMMON_SUFFIXES:
             if token.endswith(suffix) and len(token) > len(suffix) + 2:
@@ -545,11 +729,24 @@ class KnowledgeBaseService:
             expanded.append(token)
 
         for token in tokens:
-            _append(token)
-            stemmed = self._stem_token(token)
+            normalized = self._canonicalize_token(token)
+            _append(normalized)
+            stemmed = self._stem_token(normalized)
             _append(stemmed)
-            group = _SYNONYM_LOOKUP.get(token)
+            group = _SYNONYM_LOOKUP.get(normalized) or _SYNONYM_LOOKUP.get(token)
             if group:
                 for synonym in group:
-                    _append(synonym)
+                    _append(self._canonicalize_token(synonym))
         return expanded
+
+    def _extract_entity_tokens(self, text: str) -> set[str]:
+        expanded_tokens = set(self._expand_query_tokens(self._tokenize(text)))
+        return {token for token in expanded_tokens if token in _ENTITY_TERMS}
+
+    @staticmethod
+    def _meaningful_faq_tokens(tokens: set[str]) -> set[str]:
+        return {
+            token
+            for token in tokens
+            if len(token) > 2 and token not in _FAQ_GENERIC_TOKENS
+        }

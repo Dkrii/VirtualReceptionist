@@ -1,0 +1,33 @@
+Panduan Kunjungan Tamu (Dummy)
+
+Jam Operasional Resepsionis:
+Resepsionis melayani tamu pada hari kerja, Senin sampai Jumat, pukul 08.00 sampai 17.00. Pada hari Sabtu, Minggu, dan hari libur nasional, layanan resepsionis reguler tidak aktif. Di luar jam operasional, tamu diarahkan ke pos keamanan untuk mendapatkan instruksi lanjutan sesuai kebutuhan kunjungan dan kebijakan area.
+
+Alur Check-in Tamu:
+1. Tamu melakukan registrasi di kiosk virtual receptionist.
+2. Tamu mengisi nama, nomor kontak, perusahaan asal, tujuan kunjungan, dan nama karyawan yang akan ditemui.
+3. Sistem memvalidasi data dasar agar mudah diverifikasi oleh petugas.
+4. Sistem mengirim notifikasi ke karyawan tujuan atau PIC departemen terkait.
+5. Tamu menunggu konfirmasi di area tunggu sampai status kunjungan disetujui.
+6. Setelah disetujui, tamu menerima arahan lokasi tujuan dan aturan area.
+
+Dokumen yang Disarankan:
+Tamu disarankan membawa identitas resmi seperti KTP, SIM, atau kartu identitas perusahaan. Untuk kunjungan vendor, bawa surat tugas, dokumen pengiriman, atau dokumen teknis pendukung sesuai kebutuhan divisi tujuan. Untuk kunjungan audit, tamu sebaiknya menyiapkan agenda audit, daftar peserta, dan kebutuhan akses area sebelum kedatangan untuk mempercepat verifikasi.
+
+Prosedur Kedatangan Tanpa Janji:
+Jika tamu datang tanpa janji temu, sistem tetap dapat menerima registrasi awal. Resepsionis atau petugas keamanan akan mencoba menghubungi PIC departemen terkait. Bila PIC tidak tersedia, tamu akan diberikan opsi menunggu, menjadwalkan ulang, atau menitipkan pesan resmi. Opsi yang dipilih dicatat untuk kebutuhan tindak lanjut.
+
+Aturan Keselamatan Dasar:
+Setiap tamu wajib mematuhi instruksi petugas dan rambu keselamatan. Tamu tidak diperbolehkan masuk area produksi tanpa pendamping resmi. Untuk area tertentu, tamu wajib menggunakan alat pelindung diri seperti helm, rompi, atau sepatu keselamatan. Tamu juga diminta untuk tidak memotret area terbatas tanpa izin dari pihak perusahaan.
+
+Pengelolaan Barang Bawaan:
+Barang berukuran besar atau peralatan khusus wajib dilaporkan kepada petugas sebelum masuk area operasional. Petugas dapat melakukan pemeriksaan visual demi keamanan. Untuk perangkat penyimpanan data, kebijakan perusahaan dapat membatasi akses ke area tertentu guna menjaga kerahasiaan proses dan data internal.
+
+Penanganan Kondisi Darurat:
+Dalam keadaan darurat, tamu harus mengikuti instruksi evakuasi dan menuju titik kumpul terdekat. Petugas keamanan menjadi penanggung jawab koordinasi tamu selama proses evakuasi. Setelah kondisi dinyatakan aman, tamu dapat menerima arahan lanjutan dari resepsionis atau PIC kunjungan.
+
+Informasi Tambahan:
+Jika karyawan yang dituju tidak dapat menerima kunjungan, resepsionis memberikan opsi penjadwalan ulang, pengalihan ke PIC pengganti, atau permintaan callback. Seluruh interaksi utama dapat dicatat untuk kebutuhan audit layanan kunjungan.
+
+Catatan Uji:
+Dokumen ini dirancang untuk menguji pertanyaan tentang jam operasional, alur check-in, dokumen kunjungan, aturan keselamatan, kunjungan tanpa janji, dan prosedur darurat. Konten dibuat lebih panjang agar hasil chunking terdiri dari beberapa chunk dan bisa dievaluasi kualitas konteksnya.

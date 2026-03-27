@@ -1,5 +1,7 @@
+import json
 from datetime import date, datetime, time, timezone
 from pathlib import Path
+from typing import Any
 
 from fastapi import Body, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
@@ -25,6 +27,9 @@ from app.models import (
     EmployeeCreate,
     EmployeeOut,
     EmployeeUpdate,
+    FAQCreate,
+    FAQOut,
+    FAQUpdate,
     FaceDetectRequest,
     FaceDetectResponse,
     FaceModelStatusOut,
@@ -486,6 +491,135 @@ async def admin_employees_delete(employee_id: str, _: None = Depends(verify_admi
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@app.get("/admin/faqs", response_model=list[FAQOut])
+async def admin_faqs_list(
+    active_only: bool = False,
+    _: None = Depends(verify_admin_key),
+) -> list[FAQOut]:
+    rows = await orchestrator.db.list_faqs(active_only=active_only)
+    return [_faq_out_from_row(row) for row in rows]
+
+
+@app.post("/admin/faqs", response_model=FAQOut, status_code=201)
+async def admin_faqs_create(
+    payload: FAQCreate,
+    _: None = Depends(verify_admin_key),
+) -> FAQOut:
+    row = await orchestrator.db.add_faq(
+        question=payload.question.strip(),
+        answer=payload.answer.strip(),
+        keywords=_normalize_keyword_items(payload.keywords),
+        is_active=payload.is_active,
+    )
+    await orchestrator.reload_knowledge_chunks()
+    return _faq_out_from_row(row)
+
+
+@app.put("/admin/faqs/{faq_id}", response_model=FAQOut)
+async def admin_faqs_update(
+    faq_id: int,
+    payload: FAQUpdate,
+    _: None = Depends(verify_admin_key),
+) -> FAQOut:
+    if (
+        payload.question is None
+        and payload.answer is None
+        and payload.keywords is None
+        and payload.is_active is None
+    ):
+        raise HTTPException(status_code=422, detail="Tidak ada field yang diubah")
+    try:
+        row = await orchestrator.db.update_faq(
+            faq_id=int(faq_id),
+            question=payload.question.strip() if payload.question is not None else None,
+            answer=payload.answer.strip() if payload.answer is not None else None,
+            keywords=_normalize_keyword_items(payload.keywords) if payload.keywords is not None else None,
+            is_active=payload.is_active,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    await orchestrator.reload_knowledge_chunks()
+    return _faq_out_from_row(row)
+
+
+@app.delete("/admin/faqs/{faq_id}", status_code=204)
+async def admin_faqs_delete(
+    faq_id: int,
+    _: None = Depends(verify_admin_key),
+) -> Response:
+    try:
+        await orchestrator.db.delete_faq(int(faq_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    await orchestrator.reload_knowledge_chunks()
+    return Response(status_code=204)
+
+
+@app.post("/admin/test-mode/backup-clear")
+async def admin_test_mode_backup_clear(_: None = Depends(verify_admin_key)) -> dict:
+    before_docs = await orchestrator.db.list_documents()
+    before_faqs = await orchestrator.db.list_faqs(active_only=False)
+    snapshot_payload = await _collect_knowledge_faq_snapshot()
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    snapshot_path = _test_mode_backups_dir() / f"test_mode_snapshot_{stamp}.json"
+    snapshot_path.write_text(
+        json.dumps(snapshot_payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    deleted_docs, deleted_faqs = await _clear_knowledge_faq_data()
+    after_docs = await orchestrator.db.list_documents()
+    after_faqs = await orchestrator.db.list_faqs(active_only=False)
+    return {
+        "ok": True,
+        "snapshot_file": str(snapshot_path),
+        "before": {"documents": len(before_docs), "faqs": len(before_faqs)},
+        "deleted": {"documents": deleted_docs, "faqs": deleted_faqs},
+        "after": {"documents": len(after_docs), "faqs": len(after_faqs)},
+    }
+
+
+@app.post("/admin/test-mode/restore")
+async def admin_test_mode_restore(
+    payload: dict = Body(default={}),
+    _: None = Depends(verify_admin_key),
+) -> dict:
+    requested_file = str(payload.get("snapshot_file", "")).strip()
+    if requested_file:
+        snapshot_path = Path(requested_file)
+        if not snapshot_path.is_absolute():
+            snapshot_path = (_test_mode_backups_dir() / snapshot_path).resolve()
+    else:
+        latest = _latest_test_mode_snapshot()
+        if latest is None:
+            raise HTTPException(status_code=404, detail="Snapshot test mode tidak ditemukan")
+        snapshot_path = latest.resolve()
+
+    if not snapshot_path.exists():
+        raise HTTPException(status_code=404, detail="File snapshot tidak ditemukan")
+
+    backup_root = _test_mode_backups_dir().resolve()
+    if backup_root not in snapshot_path.parents and snapshot_path != backup_root:
+        raise HTTPException(status_code=403, detail="Path snapshot tidak diizinkan")
+
+    try:
+        payload_text = snapshot_path.read_text(encoding="utf-8")
+        snapshot_payload = json.loads(payload_text)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Snapshot tidak valid: {exc}") from exc
+
+    await _clear_knowledge_faq_data()
+    restored_docs, restored_faqs = await _restore_knowledge_faq_snapshot(snapshot_payload)
+    docs_after = await orchestrator.db.list_documents()
+    faqs_after = await orchestrator.db.list_faqs(active_only=False)
+    return {
+        "ok": True,
+        "snapshot_file": str(snapshot_path),
+        "restored": {"documents": restored_docs, "faqs": restored_faqs},
+        "after": {"documents": len(docs_after), "faqs": len(faqs_after)},
+    }
+
+
 @app.get("/admin/dashboard/overview", response_model=DashboardOverviewOut)
 async def admin_dashboard_overview(_: None = Depends(verify_admin_key)) -> DashboardOverviewOut:
     return await orchestrator.get_dashboard_overview()
@@ -604,6 +738,128 @@ def _parse_tags(value: str | None) -> list[str]:
         seen.add(lowered)
         tags.append(tag)
     return tags
+
+
+def _normalize_keyword_items(values: list[str] | None) -> list[str]:
+    if not values:
+        return []
+    seen: set[str] = set()
+    keywords: list[str] = []
+    for raw_item in values:
+        item = str(raw_item).strip()
+        if not item:
+            continue
+        lowered = item.lower()
+        if lowered in seen:
+            continue
+        seen.add(lowered)
+        keywords.append(item)
+    return keywords
+
+
+def _faq_out_from_row(row: dict) -> FAQOut:
+    return FAQOut(
+        faq_id=int(row["faq_id"]),
+        question=str(row.get("question", "")),
+        answer=str(row.get("answer", "")),
+        keywords=[str(item) for item in (row.get("keywords") or [])],
+        is_active=bool(row.get("is_active", True)),
+        created_at=str(row.get("created_at", "")),
+        updated_at=str(row.get("updated_at", "")),
+    )
+
+
+def _test_mode_backups_dir() -> Path:
+    backup_dir = BASE_DIR.parent / "data" / "backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    return backup_dir
+
+
+def _latest_test_mode_snapshot() -> Path | None:
+    candidates = sorted(
+        _test_mode_backups_dir().glob("test_mode_snapshot_*.json"),
+        key=lambda item: item.stat().st_mtime,
+        reverse=True,
+    )
+    return candidates[0] if candidates else None
+
+
+async def _collect_knowledge_faq_snapshot() -> dict[str, Any]:
+    docs = await orchestrator.db.list_documents()
+    chunks = await orchestrator.db.get_all_chunks()
+    faqs = await orchestrator.db.list_faqs(active_only=False)
+
+    chunks_by_doc: dict[str, list[dict[str, Any]]] = {}
+    for _chunk_id, doc_id, _doc_name, content, chunk_index in chunks:
+        key = str(int(doc_id))
+        chunks_by_doc.setdefault(key, []).append(
+            {
+                "chunk_index": int(chunk_index),
+                "content": str(content),
+            }
+        )
+    for key in chunks_by_doc:
+        chunks_by_doc[key].sort(key=lambda item: int(item["chunk_index"]))
+
+    return {
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "documents": docs,
+        "chunks_by_doc": chunks_by_doc,
+        "faqs": faqs,
+    }
+
+
+async def _clear_knowledge_faq_data() -> tuple[int, int]:
+    docs = await orchestrator.db.list_documents()
+    faqs = await orchestrator.db.list_faqs(active_only=False)
+    for doc in docs:
+        await orchestrator.db.delete_document(int(doc["doc_id"]))
+    for faq in faqs:
+        await orchestrator.db.delete_faq(int(faq["faq_id"]))
+    await orchestrator.reload_knowledge_chunks()
+    return len(docs), len(faqs)
+
+
+async def _restore_knowledge_faq_snapshot(snapshot_payload: dict[str, Any]) -> tuple[int, int]:
+    restored_docs = 0
+    restored_faqs = 0
+
+    docs = list(snapshot_payload.get("documents") or [])
+    chunks_by_doc = snapshot_payload.get("chunks_by_doc") or {}
+    faqs = list(snapshot_payload.get("faqs") or [])
+
+    for doc in docs:
+        old_doc_id = str(int(doc.get("doc_id", 0)))
+        new_doc_id = await orchestrator.db.add_document(
+            name=str(doc.get("name", "")).strip() or "knowledge_restored",
+            source=str(doc.get("source", "")).strip() or "restored.txt",
+            mime_type=str(doc.get("mime_type", "text/plain")).strip() or "text/plain",
+            category=_normalize_optional_text(str(doc.get("category") or "")),
+            department=_normalize_optional_text(str(doc.get("department") or "")),
+            floor=_normalize_optional_text(str(doc.get("floor") or "")),
+            tags=[str(tag).strip() for tag in (doc.get("tags") or []) if str(tag).strip()],
+        )
+        doc_chunks = list(chunks_by_doc.get(old_doc_id) or [])
+        doc_chunks.sort(key=lambda item: int(item.get("chunk_index", 0)))
+        for chunk in doc_chunks:
+            await orchestrator.db.add_chunk(
+                doc_id=new_doc_id,
+                chunk_index=int(chunk.get("chunk_index", 0)),
+                content=str(chunk.get("content", "")),
+            )
+        restored_docs += 1
+
+    for faq in faqs:
+        await orchestrator.db.add_faq(
+            question=str(faq.get("question", "")).strip(),
+            answer=str(faq.get("answer", "")).strip(),
+            keywords=[str(item).strip() for item in (faq.get("keywords") or []) if str(item).strip()],
+            is_active=bool(faq.get("is_active", True)),
+        )
+        restored_faqs += 1
+
+    await orchestrator.reload_knowledge_chunks()
+    return restored_docs, restored_faqs
 
 
 async def _ingest_document_bytes(
